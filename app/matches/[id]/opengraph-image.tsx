@@ -1,0 +1,37 @@
+import { ImageResponse } from "next/og";
+import { fetchMatchPreview } from "@/lib/rest";
+import { fmtDate } from "@/lib/time";
+
+export const runtime = "nodejs";
+export const size = { width: 1200, height: 630 };
+export const contentType = "image/png";
+
+// Imagen de la vista previa en WhatsApp: cuántos van y cuántos faltan.
+export default async function OG({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const m = await fetchMatchPreview(id);
+  const cap = m ? m.format * 2 : 0;
+  const confirmed = m?.confirmed ?? 0;
+  const missing = Math.max(0, cap - confirmed);
+  return new ImageResponse(
+    (
+      <div
+        style={{
+          width: "100%", height: "100%", display: "flex", flexDirection: "column", justifyContent: "space-between",
+          background: "linear-gradient(135deg, #0b1410 0%, #1f6b3a 100%)", color: "white", padding: 64, fontFamily: "sans-serif",
+        }}
+      >
+        <div style={{ display: "flex", fontSize: 34, opacity: 0.8 }}>{`PICHANGA · ${m ? `${m.format}v${m.format}` : ""}`}</div>
+        <div style={{ display: "flex", flexDirection: "column" }}>
+          <div style={{ fontSize: 72, fontWeight: 800 }}>{m?.title ?? "Pichanga"}</div>
+          <div style={{ fontSize: 38, opacity: 0.85, marginTop: 8 }}>{m ? `${fmtDate(m.startsAt)} · ${m.location}` : ""}</div>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 24 }}>
+          <div style={{ fontSize: 96, fontWeight: 900, color: "#2fd27a" }}>{m ? `${confirmed}/${cap}` : ""}</div>
+          <div style={{ fontSize: 40, display: "flex" }}>{m ? (missing > 0 ? `Faltan ${missing}. ¡Confirma aquí!` : "¡Completo! Anótate en espera") : ""}</div>
+        </div>
+      </div>
+    ),
+    size,
+  );
+}

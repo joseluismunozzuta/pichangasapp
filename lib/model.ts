@@ -1,0 +1,101 @@
+import type { Timestamp } from "firebase/firestore";
+
+/*
+ Modelo en Firestore
+ ───────────────────
+ users/{uid}                      { name, email, createdAt }
+ groupCodes/{CODE}                { groupId, name }            → para unirse con código o link
+ groups/{gid}                     { name, code, createdBy, memberIds[], adminIds[], createdAt }
+ groups/{gid}/members/{uid}       { name, rating 1-5, position, joinedAt }
+ matches/{mid}                    { groupId, groupName, groupCode, createdBy, title, format, location, mapsUrl,
+                                    startsAt, priceTotal, teamMode, scoreA, scoreB,
+                                    players: { uid: Player }, votes: { voterUid: votedUid }, createdAt }
+ Las confirmaciones y votos viven dentro del documento del partido: así cada cambio es una sola
+ transacción y todos ven la cancha actualizarse en vivo.
+*/
+
+export type Position = "GK" | "DEF" | "MID" | "FWD" | "ANY";
+export type Status = "in" | "waitlist" | "out";
+
+export type Group = {
+  id: string;
+  name: string;
+  code: string;
+  createdBy: string;
+  memberIds: string[];
+  adminIds: string[];
+};
+
+export type Member = {
+  uid: string;
+  name: string;
+  rating: number;
+  position: Position;
+};
+
+export type Player = {
+  name: string;
+  status: Status;
+  team: "A" | "B" | null;
+  slot: number | null;
+  paid: boolean;
+  at: number; // ms, orden de llegada
+};
+
+export type Match = {
+  id: string;
+  groupId: string;
+  groupName: string;
+  groupCode: string;
+  createdBy: string;
+  title: string;
+  format: number;
+  location: string;
+  mapsUrl: string | null;
+  startsAt: Timestamp;
+  priceTotal: number | null;
+  teamMode: "free" | "balanced";
+  scoreA: number | null;
+  scoreB: number | null;
+  players: Record<string, Player>;
+  votes: Record<string, string>;
+};
+
+export type PlayerRow = Player & { uid: string };
+
+export function playersOf(m: Match): PlayerRow[] {
+  return Object.entries(m.players ?? {})
+    .map(([uid, p]) => ({ uid, ...p }))
+    .sort((a, b) => a.at - b.at);
+}
+
+export function startMs(m: Match) {
+  return m.startsAt?.toMillis?.() ?? 0;
+}
+
+export function matchState(m: Match): "upcoming" | "live" | "finished" {
+  const start = startMs(m);
+  const now = Date.now();
+  if (now < start) return "upcoming";
+  if (now < start + 90 * 60 * 1000) return "live";
+  return "finished";
+}
+
+/** Votos de MVP ordenados: [{uid, votes}] (empate → orden alfabético estable) */
+export function mvpTally(m: Match) {
+  const count: Record<string, number> = {};
+  for (const v of Object.values(m.votes ?? {})) count[v] = (count[v] ?? 0) + 1;
+  return Object.entries(count)
+    .map(([uid, votes]) => ({ uid, votes }))
+    .sort((a, b) => b.votes - a.votes || a.uid.localeCompare(b.uid));
+}
+
+export function mvpWinner(m: Match): string | null {
+  if (matchState(m) !== "finished") return null;
+  return mvpTally(m)[0]?.uid ?? null;
+}
+
+/** Puntaje para balancear: nivel 1-5 + bonus por MVPs (máx +1.5). */
+export function playerScore(rating: number, mvps: number) {
+  return rating + Math.min(1.5, mvps * 0.5);
+}

@@ -1,0 +1,68 @@
+rules_version = '2';
+
+// Reglas de seguridad de Pichanga.
+// Publicar con: firebase deploy --only firestore:rules  (o pegarlas en la consola: Firestore > Reglas)
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function groupData(gid) { return get(/databases/$(database)/documents/groups/$(gid)).data; }
+    function groupAfter(gid) { return getAfter(/databases/$(database)/documents/groups/$(gid)).data; }
+    function isMember(gid) { return signedIn() && uid() in groupData(gid).memberIds; }
+    function isAdmin(gid) { return signedIn() && uid() in groupData(gid).adminIds; }
+    function onlyChanged(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
+
+    match /users/{userId} {
+      allow read: if signedIn();
+      allow write: if signedIn() && uid() == userId;
+    }
+
+    // Código de invitación → grupo. Cualquiera con el link puede ver el nombre del grupo.
+    match /groupCodes/{code} {
+      allow read: if true;
+      allow create: if signedIn() && groupAfter(request.resource.data.groupId).createdBy == uid();
+    }
+
+    match /groups/{gid} {
+      allow read: if signedIn() && uid() in resource.data.memberIds;
+      allow create: if signedIn()
+        && request.resource.data.createdBy == uid()
+        && request.resource.data.memberIds == [uid()]
+        && request.resource.data.adminIds == [uid()];
+      allow update: if signedIn() && (
+        // Los admins pueden cambiar nombre, miembros y admins
+        uid() in resource.data.adminIds
+        // Cualquiera puede unirse o salir él mismo (solo su propio uid)
+        || (onlyChanged(['memberIds'])
+            && request.resource.data.memberIds.toSet().difference(resource.data.memberIds.toSet()).hasOnly([uid()])
+            && resource.data.memberIds.toSet().difference(request.resource.data.memberIds.toSet()).hasOnly([uid()]))
+        || (onlyChanged(['memberIds', 'adminIds'])
+            && !(uid() in request.resource.data.memberIds)
+            && !(uid() in request.resource.data.adminIds)
+            && resource.data.memberIds.toSet().difference(request.resource.data.memberIds.toSet()).hasOnly([uid()]))
+      );
+      allow delete: if isAdmin(gid);
+
+      match /members/{memberId} {
+        allow read: if isMember(gid);
+        allow create: if signedIn() && memberId == uid() && uid() in groupAfter(gid).memberIds;
+        allow update: if isAdmin(gid)
+          || (signedIn() && memberId == uid() && onlyChanged(['position', 'name']))
+          || (signedIn() && memberId == uid() && uid() in groupAfter(gid).memberIds && onlyChanged(['name', 'rating', 'position', 'joinedAt']));
+        allow delete: if signedIn() && (memberId == uid() || isAdmin(gid));
+      }
+    }
+
+    // Los partidos se pueden leer con el link (para la vista previa en WhatsApp);
+    // solo los miembros del grupo pueden confirmar, votar o editar.
+    match /matches/{mid} {
+      allow read: if true;
+      allow create: if isMember(request.resource.data.groupId) && request.resource.data.createdBy == uid();
+      allow update: if isMember(resource.data.groupId)
+        && request.resource.data.groupId == resource.data.groupId
+        && request.resource.data.createdBy == resource.data.createdBy;
+      allow delete: if signedIn() && (resource.data.createdBy == uid() || isAdmin(resource.data.groupId));
+    }
+  }
+}

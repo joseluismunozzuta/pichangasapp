@@ -1,0 +1,8 @@
+node_modules
+.next
+data/
+*.db
+.env*
+next-env.d.ts
+.firebase/
+*-debug.log
