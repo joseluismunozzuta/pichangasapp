@@ -126,7 +126,7 @@ export default function GroupPage({ params }: { params: Promise<{ id: string }> 
               </label>
               <label>
                 Costo total de la cancha (opcional)
-                <input name="price_total" type="number" min="0" step="1" placeholder="S/ 180" />
+                <input name="price_total" type="number" min="0" step="0.01" inputMode="decimal" placeholder="S/ 180" />
               </label>
             </div>
             <label>

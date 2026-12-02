@@ -7,7 +7,7 @@ import { changeFormat, deleteMatch, reshuffle, rsvp, setScore, setTeamMode, take
 import { FORMATS } from "@/lib/formations";
 import { matchState, mvpTally, mvpWinner, playerScore, playersOf, startMs, type Match } from "@/lib/model";
 import { fmtDate, relative } from "@/lib/time";
-import { firstName } from "@/lib/util";
+import { firstName, soles } from "@/lib/util";
 import { Avatar, Kit } from "@/components/ui";
 import { Pitch, TEAM_COLORS, TEAM_NAMES } from "@/components/Pitch";
 import { Loading, ShareButtons, useAction } from "@/components/forms";
@@ -49,8 +49,10 @@ export function MatchView({ id }: { id: string }) {
 
   const scoreOf = (t: "A" | "B") =>
     confirmed.filter((p) => p.team === t).reduce((s, p) => s + playerScore(ctx.members[p.uid]?.rating ?? 3, ctx.mvps[p.uid] ?? 0), 0);
-  const perHead = m.priceTotal ? Math.ceil(m.priceTotal / Math.max(confirmed.length, 1)) : null;
-  const perHeadFull = m.priceTotal ? Math.ceil(m.priceTotal / cap) : null;
+  // Cuota exacta (dos decimales): el total entre los jugadores del formato completo (8v8 → 16)
+  const perHead = m.priceTotal ? m.priceTotal / cap : null;
+  // Si todavía no se llena, cuánto saldría entre los confirmados de hoy
+  const perHeadNow = m.priceTotal && confirmed.length > 0 && confirmed.length < cap ? m.priceTotal / confirmed.length : null;
 
   const url = typeof window !== "undefined" ? `${location.origin}/matches/${m.id}` : "";
   // El clásico mensaje de lista de WhatsApp, pero generado por la app y con link para confirmar
@@ -98,7 +100,12 @@ export function MatchView({ id }: { id: string }) {
           <div className="fact">
             <div className="k">Cuota</div>
             <div className="v">
-              S/ {perHead} c/u{confirmed.length < cap && <span className="muted small"> · S/ {perHeadFull} si llenamos</span>}
+              {soles(perHead)} c/u <span className="muted small">({soles(m.priceTotal!)} ÷ {cap})</span>
+              {perHeadNow && (
+                <div className="muted small">
+                  Si solo vamos los {confirmed.length} de hoy: {soles(perHeadNow)}
+                </div>
+              )}
             </div>
           </div>
         )}
