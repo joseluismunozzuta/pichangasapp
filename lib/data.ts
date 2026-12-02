@@ -69,20 +69,60 @@ export async function saveProfile(u: User, p: Profile) {
   await batch.commit();
 }
 
-/** Sube una foto de perfil (se reduce a 320 px) y devuelve su URL pública. */
+/** Límite de las reglas de Storage (storage.rules). */
+export const AVATAR_MAX_BYTES = 2 * 1024 * 1024;
+
+/** Carga cualquier foto (también las grandes del celular) en un formato que el canvas pueda dibujar. */
+async function loadImage(file: File): Promise<ImageBitmap | HTMLImageElement> {
+  try {
+    return await createImageBitmap(file, { imageOrientation: "from-image" });
+  } catch {
+    // Respaldo para navegadores que no decodifican el archivo con createImageBitmap
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      return img;
+    } catch {
+      throw new Error("No pudimos leer esa imagen. Prueba con otra foto (JPG o PNG).");
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+}
+
+/**
+ * Comprime la foto en el celular antes de subirla: la recorta cuadrada, la reduce y baja la calidad
+ * hasta que pese menos que el límite. El usuario puede elegir una foto de cualquier tamaño.
+ */
+export async function compressAvatar(file: File, maxBytes = AVATAR_MAX_BYTES): Promise<Blob> {
+  if (file.type && !file.type.startsWith("image/")) throw new Error("Elige una imagen.");
+  const img = await loadImage(file);
+  const iw = "naturalWidth" in img ? img.naturalWidth : img.width;
+  const ih = "naturalHeight" in img ? img.naturalHeight : img.height;
+  const side = Math.min(iw, ih); // recorte cuadrado centrado
+  const sx = (iw - side) / 2;
+  const sy = (ih - side) / 2;
+
+  // Se ve en discos de ~50 px: 512 px sobra; si aún pesa mucho, se achica y se baja la calidad
+  for (const size of [512, 384, 256, 160]) {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = Math.min(size, side);
+    const c = canvas.getContext("2d")!;
+    c.imageSmoothingQuality = "high";
+    c.drawImage(img, sx, sy, side, side, 0, 0, canvas.width, canvas.height);
+    for (const quality of [0.85, 0.7, 0.55, 0.4]) {
+      const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", quality));
+      if (blob && blob.size < maxBytes) return blob;
+    }
+  }
+  throw new Error("No pudimos achicar esa imagen. Prueba con otra foto.");
+}
+
+/** Sube la foto de perfil ya comprimida y devuelve su URL pública. */
 export async function uploadAvatar(u: User, file: File): Promise<string> {
-  if (!file.type.startsWith("image/")) throw new Error("Elige una imagen.");
-  const bitmap = await createImageBitmap(file);
-  const size = 320;
-  const scale = Math.max(size / bitmap.width, size / bitmap.height);
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const ctx2d = canvas.getContext("2d")!;
-  const w = bitmap.width * scale;
-  const h = bitmap.height * scale;
-  ctx2d.drawImage(bitmap, (size - w) / 2, (size - h) / 2, w, h);
-  const blob: Blob = await new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error("No se pudo procesar la imagen."))), "image/jpeg", 0.85));
+  const blob = await compressAvatar(file);
   const r = storageRef(storage, `avatars/${u.uid}.jpg`);
   await uploadBytes(r, blob, { contentType: "image/jpeg" });
   return `${await getDownloadURL(r)}&v=${Date.now()}`;
