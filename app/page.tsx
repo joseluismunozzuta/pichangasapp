@@ -4,10 +4,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useAuth, useMyGroups, useUpcoming } from "@/lib/hooks";
-import { createGroup, displayName, joinGroup } from "@/lib/data";
+import { createGroup, joinGroup } from "@/lib/data";
+import { Crest, Logo } from "@/components/ui";
 import { Loading, useAction } from "@/components/forms";
 import { MatchCard } from "@/components/MatchCard";
-import { startMs } from "@/lib/model";
+import { startMs, type PlayerRow } from "@/lib/model";
+import { Pitch } from "@/components/Pitch";
 
 export default function Home() {
   const { user, loading } = useAuth();
@@ -17,7 +19,7 @@ export default function Home() {
 }
 
 function Dashboard() {
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
   const router = useRouter();
   const groups = useMyGroups(user!.uid);
   const matches = useUpcoming(groups.data.map((g) => g.id));
@@ -30,7 +32,8 @@ function Dashboard() {
 
   return (
     <>
-      <h1>Hola, {displayName(user!).split(" ")[0]} 👋</h1>
+      <div className="kicker" style={{ marginTop: 26 }}>Bienvenido de vuelta</div>
+      <h1 style={{ marginTop: 4 }}>Hola, {profile?.nickname}</h1>
       {pending.length > 0 ? (
         <p className="muted">
           Tienes <b style={{ color: "var(--warn)" }}>{pending.length}</b> pichanga{pending.length > 1 ? "s" : ""} esperando tu respuesta.
@@ -57,9 +60,10 @@ function Dashboard() {
       {groups.data.length ? (
         <div className="stack">
           {groups.data.map((g) => (
-            <Link key={g.id} href={`/groups/${g.id}`} className="card match-link row between">
-              <div>
-                <h3 style={{ fontSize: 16 }}>{g.name}</h3>
+            <Link key={g.id} href={`/groups/${g.id}`} className="card group-link">
+              <Crest name={g.name} size={40} />
+              <div className="grow">
+                <h3>{g.name}</h3>
                 <div className="muted small">
                   {g.memberIds.length} miembro{g.memberIds.length === 1 ? "" : "s"} {g.adminIds?.includes(user!.uid) ? "· eres admin" : ""}
                 </div>
@@ -77,10 +81,11 @@ function Dashboard() {
           className="card form"
           onSubmit={(e) => {
             e.preventDefault();
-            create.run(async () => router.push(`/groups/${await createGroup(user!, name)}`));
+            create.run(async () => router.push(`/groups/${await createGroup(user!, profile!, name)}`));
           }}
         >
           <h3>Crear un grupo</h3>
+          <p className="muted small" style={{ margin: 0 }}>Tu equipo de siempre, la promo, los del trabajo.</p>
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Los de la promo, Fulbito martes…" required />
           <button className="btn btn-primary" disabled={create.busy}>{create.busy ? "…" : "Crear grupo"}</button>
           {create.error && <p className="error">{create.error}</p>}
@@ -89,12 +94,13 @@ function Dashboard() {
           className="card form"
           onSubmit={(e) => {
             e.preventDefault();
-            join.run(async () => router.push(`/groups/${await joinGroup(user!, code)}`));
+            join.run(async () => router.push(`/groups/${await joinGroup(user!, profile!, code)}`));
           }}
         >
           <h3>Unirme con código</h3>
-          <input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="Ej. K7P2QX" required />
-          <button className="btn" disabled={join.busy}>{join.busy ? "…" : "Unirme"}</button>
+          <p className="muted small" style={{ margin: 0 }}>Pídeselo a quien armó el grupo.</p>
+          <input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="K7P2QX" required style={{ fontFamily: "var(--font-display)", fontSize: 22, letterSpacing: ".2em", fontWeight: 800 }} />
+          <button className="btn btn-blue" disabled={join.busy}>{join.busy ? "…" : "Unirme"}</button>
           {join.error && <p className="error">{join.error}</p>}
         </form>
       </div>
@@ -106,27 +112,31 @@ function Landing() {
   return (
     <>
       <section className="hero">
-        <h1>La pichanga se arma aquí, no en un chat de 300 mensajes.</h1>
-        <p className="muted" style={{ fontSize: 18 }}>
-          Crea el partido, comparte el link en el grupo de WhatsApp y cada uno confirma con un toque. Mira en vivo cómo van quedando
-          los equipos en la cancha.
+        <div className="row" style={{ gap: 12 }}>
+          <Logo size={44} />
+          <span className="kicker">Pichangas PUCP</span>
+        </div>
+        <h1 style={{ marginTop: 18 }}>
+          La pichanga se arma <em>aquí</em>, no en el chat.
+        </h1>
+        <p className="muted" style={{ fontSize: 18, maxWidth: 560 }}>
+          Crea el partido, pasa el link al grupo de WhatsApp y cada uno confirma con un toque. Mira en vivo cómo van quedando los
+          equipos en la cancha.
         </p>
-        <div className="row" style={{ marginTop: 18 }}>
-          <Link href="/login" className="btn btn-primary btn-lg">
-            Empezar gratis
-          </Link>
+        <div className="row" style={{ marginTop: 22 }}>
+          <Link href="/login" className="btn btn-primary btn-lg">Entrar con Google</Link>
         </div>
       </section>
+      <h2>Así se ve tu próxima pichanga</h2>
+      <Pitch format={6} players={DEMO} meId={null} canPick={false} mvpId={null} />
       <div className="features">
         {[
-          ["⚡", "Confirma en 1 toque", "Voy / No voy. Si está lleno, entras a la lista de espera y subes solo si alguien se baja."],
-          ["🟩", "Alineaciones en vivo", "Los confirmados aparecen en la cancha con su formación, como en la previa de un partido."],
-          ["⚖️", "Equipos parejos", "Elige tu puesto o deja que la app arme equipos balanceados por nivel."],
-          ["🏆", "MVP del partido", "Al terminar, todos votan al mejor. Los MVPs suman en tu perfil."],
-        ].map(([icon, t, d]) => (
+          ["Confirma en 1 toque", "Voy o no voy. Si está lleno entras a la lista de espera y subes solo si alguien se baja."],
+          ["Equipos parejos", "Elige tu puesto en la cancha o deja que la app arme equipos balanceados por nivel."],
+          ["MVP del partido", "Al final todos votan a la figura. Los MVPs quedan en la tabla del grupo."],
+        ].map(([t, d]) => (
           <div key={t} className="card">
-            <div style={{ fontSize: 24 }}>{icon}</div>
-            <h3 style={{ marginTop: 6 }}>{t}</h3>
+            <h3>{t}</h3>
             <p className="muted small" style={{ margin: 0 }}>{d}</p>
           </div>
         ))}
@@ -134,3 +144,11 @@ function Landing() {
     </>
   );
 }
+
+// Alineación de ejemplo para la portada
+const DEMO: PlayerRow[] = (
+  [
+    ["Toño", "A", 0], ["Beto", "A", 1], ["Lucho", "A", 2], ["Pepe", "A", 3], ["Flaco", "A", 4],
+    ["Chino", "B", 0], ["Pato", "B", 1], ["Gringo", "B", 3], ["Mono", "B", 4], ["Cholo", "B", 5],
+  ] as const
+).map(([name, team, slot], i) => ({ uid: `d${i}`, name, team, slot, status: "in", paid: false, at: i }));

@@ -6,10 +6,11 @@ import { useAuth, useGroup, useGroupMatches, useGroupStats, useMatch, useMembers
 import { deleteMatch, reshuffle, rsvp, setScore, setTeamMode, takeSlot, togglePaid, voteMvp } from "@/lib/data";
 import { matchState, mvpTally, mvpWinner, playerScore, playersOf, startMs, type Match } from "@/lib/model";
 import { fmtDate, relative } from "@/lib/time";
-import { firstName, initials } from "@/lib/util";
-import { Pitch, TEAM_NAMES } from "@/components/Pitch";
+import { firstName } from "@/lib/util";
+import { Avatar, Kit } from "@/components/ui";
+import { Pitch, TEAM_COLORS, TEAM_NAMES } from "@/components/Pitch";
 import { Loading, ShareButtons, useAction } from "@/components/forms";
-import { StatusPill } from "@/components/MatchCard";
+import { DateBlock, SlotsBar, StatusPill } from "@/components/MatchCard";
 
 export function MatchView({ id }: { id: string }) {
   const router = useRouter();
@@ -42,7 +43,8 @@ export function MatchView({ id }: { id: string }) {
   const tally = mvpTally(m);
   const mvpId = mvpWinner(m);
   const myVote = uid ? m.votes?.[uid] : undefined;
-  const nameOf = (u: string) => m.players?.[u]?.name ?? "—";
+  const nameOf = (u: string) => ctx.members[u]?.name ?? m.players?.[u]?.name ?? "—";
+  const photoOf = (u: string) => (ctx.members[u] ? ctx.members[u].photoURL : m.players?.[u]?.photo) ?? null;
 
   const scoreOf = (t: "A" | "B") =>
     confirmed.filter((p) => p.team === t).reduce((s, p) => s + playerScore(ctx.members[p.uid]?.rating ?? 3, ctx.mvps[p.uid] ?? 0), 0);
@@ -69,38 +71,59 @@ export function MatchView({ id }: { id: string }) {
       <div className="muted small" style={{ marginTop: 18 }}>
         {isMember ? <Link href={`/groups/${m.groupId}`}>← {m.groupName}</Link> : m.groupName}
       </div>
-      <h1>{m.title}</h1>
-      <div className="muted">
-        📅 {fmtDate(start, { weekday: "long" })} · {relative(start)}
-        <br />
-        📍 {m.mapsUrl ? <a href={m.mapsUrl} target="_blank" rel="noreferrer">{m.location}</a> : m.location}
-        <br />
-        👥 {m.format}v{m.format}
+      <div className="row match-head" style={{ gap: 14, flexWrap: "nowrap", alignItems: "stretch" }}>
+        <div style={{ width: 68 }}>
+          <DateBlock ms={start} past={state === "finished"} />
+        </div>
+        <div className="grow">
+          <div className="kicker">{state === "live" ? "En juego" : state === "finished" ? "Finalizado" : relative(start)}</div>
+          <h1 style={{ margin: "2px 0 0" }}>{m.title}</h1>
+        </div>
+      </div>
+      <div className="match-facts">
+        <div className="fact">
+          <div className="k">Hora</div>
+          <div className="v">{fmtDate(start, { weekday: "long", day: undefined, month: undefined })}</div>
+        </div>
+        <div className="fact">
+          <div className="k">Cancha</div>
+          <div className="v">{m.mapsUrl ? <a href={m.mapsUrl} target="_blank" rel="noreferrer">{m.location}</a> : m.location}</div>
+        </div>
+        <div className="fact">
+          <div className="k">Formato</div>
+          <div className="v">{m.format} vs {m.format}</div>
+        </div>
         {perHead && (
-          <>
-            {" "}· 💸 S/ {m.priceTotal} → <b style={{ color: "var(--text)" }}>S/ {perHead}</b> c/u
-            {confirmed.length < cap && <> (S/ {perHeadFull} si llenamos)</>}
-          </>
+          <div className="fact">
+            <div className="k">Cuota</div>
+            <div className="v">
+              S/ {perHead} c/u{confirmed.length < cap && <span className="muted small"> · S/ {perHeadFull} si llenamos</span>}
+            </div>
+          </div>
         )}
       </div>
 
       {state === "finished" && m.scoreA !== null && (
-        <div className="card" style={{ marginTop: 16 }}>
-          <div className="row between">
-            <span className="team-name">{TEAM_NAMES.A}</span>
-            <span className="score">
-              {m.scoreA} – {m.scoreB}
-            </span>
-            <span className="team-name">{TEAM_NAMES.B}</span>
-          </div>
+        <div className="scoreboard" style={{ marginTop: 16 }}>
+          <span className="team">
+            <Kit color={TEAM_COLORS.A} />
+            {TEAM_NAMES.A}
+          </span>
+          <span className="score">
+            {m.scoreA}–{m.scoreB}
+          </span>
+          <span className="team b">
+            {TEAM_NAMES.B}
+            <Kit color={TEAM_COLORS.B} />
+          </span>
         </div>
       )}
 
       <div className="card" style={{ marginTop: 16 }}>
         <div className="row between">
           <span>
-            <b style={{ fontSize: 22 }}>{confirmed.length}</b>
-            <span className="muted">/{cap} confirmados</span>
+            <span className="big-count">{confirmed.length}</span>
+            <span className="muted display" style={{ fontSize: 22, fontWeight: 700 }}>/{cap} confirmados</span>
           </span>
           {confirmed.length < cap ? (
             <span className="pill pill-wait">Faltan {cap - confirmed.length}</span>
@@ -108,8 +131,8 @@ export function MatchView({ id }: { id: string }) {
             <span className="pill pill-in">¡Completo!</span>
           )}
         </div>
-        <div className="progress" style={{ marginTop: 8 }}>
-          <div style={{ width: `${Math.min(100, (confirmed.length / cap) * 100)}%` }} />
+        <div style={{ marginTop: 10 }}>
+          <SlotsBar filled={confirmed.length} total={cap} />
         </div>
       </div>
 
@@ -120,15 +143,16 @@ export function MatchView({ id }: { id: string }) {
         canPick={m.teamMode === "free" && me?.status === "in" && state === "upcoming"}
         onPick={(team, slot) => act.run(() => takeSlot(user!, m.id, team, slot))}
         mvpId={mvpId}
+        photoOf={photoOf}
         balance={isMember ? { a: scoreOf("A"), b: scoreOf("B") } : null}
       />
       {state === "upcoming" && (
         <p className="muted small" style={{ marginTop: 0 }}>
           {m.teamMode === "balanced"
-            ? "⚖️ Equipos automáticos: la app los reequilibra con cada confirmación según nivel, MVPs y posición."
+            ? "Equipos automáticos: la app los reequilibra con cada confirmación según nivel, MVPs y posición."
             : me?.status === "in"
-              ? "🙋 Elige tu puesto: toca un lugar vacío en la cancha para moverte."
-              : "🙋 Cada jugador elige su puesto en la cancha."}
+              ? "Elige tu puesto: toca un lugar vacío en la cancha para moverte."
+              : "Cada jugador elige su puesto en la cancha."}
         </p>
       )}
 
@@ -136,15 +160,15 @@ export function MatchView({ id }: { id: string }) {
         <div className="row">
           {m.teamMode === "free" ? (
             <button className="btn btn-sm" disabled={!ready || act.busy} onClick={() => act.run(() => setTeamMode(m.id, "balanced", ctx))}>
-              ⚖️ Que la app equilibre
+              Que la app equilibre
             </button>
           ) : (
             <>
               <button className="btn btn-sm" disabled={!ready || act.busy} onClick={() => act.run(() => reshuffle(m.id, ctx))}>
-                🔀 Volver a sortear
+                Volver a sortear
               </button>
               <button className="btn btn-sm btn-ghost" disabled={act.busy} onClick={() => act.run(() => setTeamMode(m.id, "free", ctx))}>
-                🙋 Dejar que elijan
+                Dejar que elijan
               </button>
             </>
           )}
@@ -152,20 +176,24 @@ export function MatchView({ id }: { id: string }) {
       )}
 
       {state !== "upcoming" && confirmed.length > 1 && (
-        <MvpSection m={m} uid={uid} canManage={canManage} myVote={myVote} tally={tally} nameOf={nameOf} act={act} />
+        <MvpSection m={m} uid={uid} canManage={canManage} myVote={myVote} tally={tally} nameOf={nameOf} photoOf={photoOf} mvpId={mvpId} act={act} />
       )}
 
       <h2>Confirmados ({confirmed.length})</h2>
       <div className="card">
         {confirmed.length === 0 && <span className="muted">Nadie aún. ¡Sé el primero!</span>}
-        <div className="list">
+        <div className="sheet">
           {confirmed.map((p, i) => (
-            <div key={p.uid} className="list-item">
-              <span className="muted small" style={{ width: 18 }}>{i + 1}</span>
-              <span className="avatar">{initials(p.name)}</span>
-              <span className="grow">
-                {p.name}
-                {p.team && <span className="muted small"> · {TEAM_NAMES[p.team]}</span>}
+            <div key={p.uid} className="sheet-row">
+              <span className="num">{i + 1}</span>
+              <Avatar name={nameOf(p.uid)} src={photoOf(p.uid)} size={36} />
+              <span className="grow pname-row">
+                {nameOf(p.uid)}
+                {p.team && (
+                  <span className="muted small" style={{ fontWeight: 500 }}>
+                    {" "}· {TEAM_NAMES[p.team]}
+                  </span>
+                )}
               </span>
               {m.priceTotal ? (
                 canManage || p.uid === uid ? (
@@ -187,8 +215,8 @@ export function MatchView({ id }: { id: string }) {
           <div className="card bench">
             {waitlist.map((p, i) => (
               <span key={p.uid} className="chip">
-                <span className="avatar">{i + 1}</span>
-                {p.name}
+                <Avatar name={nameOf(p.uid)} src={photoOf(p.uid)} size={28} />
+                {i + 1}. {nameOf(p.uid)}
               </span>
             ))}
           </div>
@@ -202,7 +230,7 @@ export function MatchView({ id }: { id: string }) {
           <div className="card bench">
             {pending.map((p) => (
               <span key={p.uid} className="chip">
-                <span className="avatar">{initials(p.name)}</span>
+                <Avatar name={p.name} src={p.photoURL} size={28} />
                 {firstName(p.name)}
               </span>
             ))}
@@ -216,8 +244,8 @@ export function MatchView({ id }: { id: string }) {
           <div className="card bench">
             {out.map((p) => (
               <span key={p.uid} className="chip" style={{ opacity: 0.7 }}>
-                <span className="avatar">{initials(p.name)}</span>
-                {firstName(p.name)}
+                <Avatar name={nameOf(p.uid)} src={photoOf(p.uid)} size={28} />
+                {firstName(nameOf(p.uid))}
               </span>
             ))}
           </div>
@@ -227,7 +255,7 @@ export function MatchView({ id }: { id: string }) {
       <h2>Pásalo al grupo</h2>
       <div className="card stack">
         <ShareButtons text={waText} url={url} />
-        <button className="btn btn-ghost" onClick={() => downloadIcs(m, url)}>📆 Agregar a mi calendario</button>
+        <button className="btn btn-ghost" onClick={() => downloadIcs(m, url)}>Agregar a mi calendario</button>
       </div>
 
       {canManage && (
@@ -262,8 +290,8 @@ export function MatchView({ id }: { id: string }) {
                 )}
               </div>
               {me?.status !== "in" && me?.status !== "waitlist" && (
-                <button className="btn btn-primary btn-lg" disabled={!ready || act.busy} onClick={() => act.run(() => rsvp(user, m.id, "in", ctx))}>
-                  {act.busy ? "…" : confirmed.length >= cap ? "Anotarme en espera" : "⚽ Voy"}
+                <button className="btn btn-primary btn-lg" style={{ minWidth: 120 }} disabled={!ready || act.busy} onClick={() => act.run(() => rsvp(user, m.id, "in", ctx))}>
+                  {act.busy ? "…" : confirmed.length >= cap ? "Anotarme en espera" : "Voy"}
                 </button>
               )}
               {me?.status !== "out" && (
@@ -286,6 +314,8 @@ function MvpSection({
   myVote,
   tally,
   nameOf,
+  photoOf,
+  mvpId,
   act,
 }: {
   m: Match;
@@ -294,6 +324,8 @@ function MvpSection({
   myVote: string | undefined;
   tally: { uid: string; votes: number }[];
   nameOf: (u: string) => string;
+  photoOf: (u: string) => string | null;
+  mvpId: string | null;
   act: ReturnType<typeof useAction>;
 }) {
   const { user } = useAuth();
@@ -301,7 +333,17 @@ function MvpSection({
   const iPlayed = !!uid && m.players?.[uid]?.status === "in";
   return (
     <>
-      <h2>🏆 MVP del partido</h2>
+      <h2>MVP del partido</h2>
+      {mvpId && (
+        <div className="mvp-card" style={{ marginBottom: 10 }}>
+          <Avatar name={nameOf(mvpId)} src={photoOf(mvpId)} size={64} />
+          <div>
+            <div className="kicker" style={{ color: "var(--gold)" }}>★ Figura del partido</div>
+            <div className="display" style={{ fontSize: 30, fontWeight: 800, lineHeight: 1 }}>{nameOf(mvpId)}</div>
+            <div className="muted small">{tally[0]?.votes} votos</div>
+          </div>
+        </div>
+      )}
       {iPlayed && (
         <div className="card">
           <p className="muted small" style={{ marginTop: 0 }}>
@@ -312,8 +354,8 @@ function MvpSection({
               .filter((p) => p.uid !== uid)
               .map((p) => (
                 <button key={p.uid} className={`vote-btn ${myVote === p.uid ? "selected" : ""}`} onClick={() => act.run(() => voteMvp(user!, m, p.uid))}>
-                  <span className="avatar" style={{ width: 28, height: 28, fontSize: 11 }}>{initials(p.name)}</span>
-                  {p.name}
+                  <Avatar name={nameOf(p.uid)} src={photoOf(p.uid)} size={30} />
+                  {nameOf(p.uid)}
                 </button>
               ))}
           </div>
@@ -324,7 +366,7 @@ function MvpSection({
           {tally.map((t, i) => (
             <div key={t.uid} className="row between" style={{ padding: "4px 0" }}>
               <span>
-                {i === 0 ? "🏆 " : ""}
+                {i === 0 ? <span style={{ color: "var(--gold)" }}>★ </span> : ""}
                 <b>{nameOf(t.uid)}</b>
               </span>
               <span className="muted">

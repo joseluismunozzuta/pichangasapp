@@ -6,13 +6,14 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/lib/hooks";
 import { joinGroup, lookupCode } from "@/lib/data";
 import { Loading, useAction } from "@/components/forms";
+import { Crest } from "@/components/ui";
 
 export default function JoinPage({ params }: { params: Promise<{ code: string }> }) {
   const { code: raw } = use(params);
   const code = raw.toUpperCase();
   const next = useSearchParams().get("next") || "";
   const router = useRouter();
-  const { user, loading } = useAuth();
+  const { user, profile, loading } = useAuth();
   const [info, setInfo] = useState<{ groupId: string; name: string } | null | undefined>(undefined);
   const join = useAction();
 
@@ -26,17 +27,20 @@ export default function JoinPage({ params }: { params: Promise<{ code: string }>
 
   return (
     <div style={{ maxWidth: 440, margin: "0 auto", textAlign: "center" }}>
-      <div style={{ fontSize: 48, marginTop: 30 }}>⚽</div>
-      <h1>Te invitaron a «{info.name}»</h1>
+      <div style={{ marginTop: 36 }}>
+        <Crest name={info.name} size={84} />
+      </div>
+      <div className="kicker" style={{ marginTop: 14 }}>Te invitaron a</div>
+      <h1 style={{ marginTop: 4 }}>{info.name}</h1>
       <p className="muted">Únete para ver y confirmar las pichangas del grupo.</p>
       {user ? (
         <>
           <button
             className="btn btn-primary btn-lg btn-block"
-            disabled={join.busy}
+            disabled={join.busy || !profile?.nickname}
             onClick={() =>
               join.run(async () => {
-                const gid = await joinGroup(user, code);
+                const gid = await joinGroup(user, profile!, code);
                 router.replace(next.startsWith("/") ? next : `/groups/${gid}`);
               })
             }
@@ -47,7 +51,7 @@ export default function JoinPage({ params }: { params: Promise<{ code: string }>
         </>
       ) : (
         <Link className="btn btn-primary btn-lg btn-block" href={`/login?next=${encodeURIComponent(self)}`}>
-          Crear cuenta y unirme
+          Entrar con Google y unirme
         </Link>
       )}
     </div>

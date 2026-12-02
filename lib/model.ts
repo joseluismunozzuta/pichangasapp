@@ -3,10 +3,10 @@ import type { Timestamp } from "firebase/firestore";
 /*
  Modelo en Firestore
  ───────────────────
- users/{uid}                      { name, email, createdAt }
+ users/{uid}                      { nickname, positions[], photoURL, googlePhotoURL, email, createdAt }
  groupCodes/{CODE}                { groupId, name }            → para unirse con código o link
  groups/{gid}                     { name, code, createdBy, memberIds[], adminIds[], createdAt }
- groups/{gid}/members/{uid}       { name, rating 1-5, position, joinedAt }
+ groups/{gid}/members/{uid}       { name (apodo), photoURL, rating 1-5, position (principal), joinedAt }
  matches/{mid}                    { groupId, groupName, groupCode, createdBy, title, format, location, mapsUrl,
                                     startsAt, priceTotal, teamMode, scoreA, scoreB,
                                     players: { uid: Player }, votes: { voterUid: votedUid }, createdAt }
@@ -16,6 +16,13 @@ import type { Timestamp } from "firebase/firestore";
 
 export type Position = "GK" | "DEF" | "MID" | "FWD" | "ANY";
 export type Status = "in" | "waitlist" | "out";
+
+export type Profile = {
+  nickname: string;
+  positions: Position[]; // en orden de preferencia
+  photoURL: string | null;
+  googlePhotoURL: string | null;
+};
 
 export type Group = {
   id: string;
@@ -31,6 +38,7 @@ export type Member = {
   name: string;
   rating: number;
   position: Position;
+  photoURL?: string | null;
 };
 
 export type Player = {
@@ -39,6 +47,7 @@ export type Player = {
   team: "A" | "B" | null;
   slot: number | null;
   paid: boolean;
+  photo?: string | null;
   at: number; // ms, orden de llegada
 };
 

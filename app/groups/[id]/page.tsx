@@ -4,13 +4,13 @@ import Link from "next/link";
 import { use, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth, useGroup, useGroupMatches, useGroupStats, useMembers } from "@/lib/hooks";
-import { createMatch, leaveGroup, setMemberRating, toggleAdmin, updateMyPosition } from "@/lib/data";
+import { createMatch, leaveGroup, setMemberRating, toggleAdmin } from "@/lib/data";
+import { Avatar, Crest } from "@/components/ui";
 import { Loading, ShareButtons, useAction } from "@/components/forms";
 import { MatchCard } from "@/components/MatchCard";
 import { FORMATS, ROLE_LABEL } from "@/lib/formations";
 import { nextSaturdayInput } from "@/lib/time";
-import { initials } from "@/lib/util";
-import { startMs, type Position } from "@/lib/model";
+import { startMs } from "@/lib/model";
 
 export default function GroupPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -45,13 +45,18 @@ export default function GroupPage({ params }: { params: Promise<{ id: string }> 
 
   return (
     <>
-      <h1>{g.name}</h1>
-      <p className="muted">
-        {g.memberIds.length} miembros {me && me.streak > 1 && <>· 🔥 llevas {me.streak} pichangas seguidas</>}
-      </p>
+      <div className="row" style={{ marginTop: 24, gap: 14, flexWrap: "nowrap" }}>
+        <Crest name={g.name} size={56} />
+        <div className="grow">
+          <h1 style={{ margin: 0 }}>{g.name}</h1>
+          <p className="muted" style={{ margin: "4px 0 0" }}>
+            {g.memberIds.length} jugadores {me && me.streak > 1 && <>· llevas {me.streak} pichangas seguidas</>}
+          </p>
+        </div>
+      </div>
 
-      <div className="card">
-        <div className="muted small">Código para invitar</div>
+      <div className="card" style={{ marginTop: 16 }}>
+        <div className="kicker">Código para invitar</div>
         <div className="code">{g.code}</div>
         <div style={{ marginTop: 10 }}>
           <ShareButtons text={`Únete a «${g.name}» para confirmar las pichangas 👇`} url={inviteUrl} />
@@ -69,7 +74,7 @@ export default function GroupPage({ params }: { params: Promise<{ id: string }> 
 
       <div className="card" style={{ marginTop: 12 }}>
         {!open ? (
-          <button className="btn btn-ghost" style={{ color: "var(--accent)", padding: 0 }} onClick={() => setShowCreate(true)}>
+          <button className="btn btn-primary btn-block" onClick={() => setShowCreate(true)}>
             + Crear pichanga
           </button>
         ) : (
@@ -98,7 +103,7 @@ export default function GroupPage({ params }: { params: Promise<{ id: string }> 
               });
             }}
           >
-            <h3 style={{ color: "var(--accent)" }}>Crear pichanga</h3>
+            <h3>Nueva pichanga</h3>
             <div>
               <div className="muted small" style={{ marginBottom: 6 }}>Formato</div>
               <div className="seg">
@@ -156,18 +161,17 @@ export default function GroupPage({ params }: { params: Promise<{ id: string }> 
 
       <h2>Tabla del grupo</h2>
       <div className="card">
-        <div className="list">
+        <div className="sheet">
           {stats.map((m, i) => (
-            <div key={m.uid} className="list-item">
-              <span className="muted small" style={{ width: 18 }}>{i + 1}</span>
-              <span className="avatar">{initials(m.name)}</span>
+            <div key={m.uid} className="sheet-row">
+              <span className="num">{i + 1}</span>
+              <Avatar name={m.name} src={m.photoURL} size={38} />
               <div className="grow">
-                <div style={{ fontWeight: 600 }}>
-                  {m.name} {m.isAdmin && <span className="pill">admin</span>}
+                <div className="pname-row">
+                  {m.name} {m.isAdmin && <span className="pill pill-admin">admin</span>}
                 </div>
                 <div className="muted small">
-                  {ROLE_LABEL[m.position]} · {m.played} jugados · {"🏆".repeat(Math.min(m.mvps, 5))}
-                  {m.mvps > 0 ? ` ${m.mvps} MVP` : "sin MVP aún"}
+                  {ROLE_LABEL[m.position]} · {m.played} PJ · {m.mvps > 0 ? <span style={{ color: "var(--gold)" }}>★ {m.mvps} MVP</span> : "sin MVP aún"}
                 </div>
               </div>
               {isAdmin && (
@@ -196,20 +200,6 @@ export default function GroupPage({ params }: { params: Promise<{ id: string }> 
           </p>
         )}
         {misc.error && <p className="error">{misc.error}</p>}
-      </div>
-
-      <h2>Mi posición preferida</h2>
-      <div className="card row">
-        <select
-          value={me?.position ?? "ANY"}
-          className="grow"
-          style={{ width: "auto" }}
-          onChange={(e) => misc.run(() => updateMyPosition(user, g.id, e.target.value as Position))}
-        >
-          {Object.entries(ROLE_LABEL).map(([k, v]) => (
-            <option key={k} value={k}>{v}</option>
-          ))}
-        </select>
       </div>
 
       {past.length > 0 && (

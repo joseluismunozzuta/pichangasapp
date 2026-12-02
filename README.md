@@ -1,4 +1,4 @@
-# Pichanga ⚽
+# Pichangas PUCP ⚽
 
 App web para organizar pichangas entre amigos: grupos, partidos 6v6/7v7/8v8/11v11, confirmación con lista de espera,
 alineaciones en vivo sobre la cancha, armado de equipos (libre o balanceado) y votación de MVP.
@@ -7,10 +7,12 @@ alineaciones en vivo sobre la cancha, armado de equipos (libre o balanceado) y v
 
 ## Puesta en marcha en Firebase (una sola vez)
 
-1. **Authentication → Sign-in method:** activar **Correo/contraseña** y **Google**.
+1. **Authentication → Sign-in method:** activar **Google** (es el único método de inicio de sesión).
 2. **Authentication → Settings → Authorized domains:** agregar el dominio de Netlify (ej. `pichangas.netlify.app`).
-3. **Firestore → Reglas:** pegar el contenido de [`firestore.rules`](firestore.rules) y publicar
-   (o `firebase deploy --only firestore:rules`).
+3. **Firestore → Reglas:** pegar el contenido de [`firestore.rules`](firestore.rules) y publicar.
+4. **Storage → Reglas:** pegar el contenido de [`storage.rules`](storage.rules) y publicar (fotos de perfil subidas).
+
+Con la CLI: `firebase deploy --only firestore:rules,storage`.
 
 La configuración web de Firebase está en [`lib/firebase-config.ts`](lib/firebase-config.ts).
 
@@ -31,7 +33,7 @@ npm run dev        # http://localhost:3000, usa el proyecto real de Firebase
 Con emuladores (no toca datos reales; requiere Java y `npm i -g firebase-tools`):
 
 ```bash
-firebase emulators:start --only auth,firestore
+firebase emulators:start --only auth,firestore,storage
 NEXT_PUBLIC_USE_EMULATORS=1 FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm run dev
 ```
 
@@ -39,14 +41,20 @@ NEXT_PUBLIC_USE_EMULATORS=1 FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm run dev
 
 | Colección | Contenido |
 |---|---|
-| `users/{uid}` | nombre, email |
+| `users/{uid}` | apodo, posiciones (en orden de preferencia), foto (de Google o subida), email |
 | `groupCodes/{CODE}` | grupo al que lleva el código de invitación |
 | `groups/{gid}` | nombre, código, `memberIds`, `adminIds` |
-| `groups/{gid}/members/{uid}` | nivel 1-5 y posición preferida (para equilibrar equipos) |
+| `groups/{gid}/members/{uid}` | copia del apodo, foto y posición principal + nivel 1-5 (para equilibrar equipos) |
 | `matches/{mid}` | datos del partido + `players` (confirmaciones, equipo, puesto, pago) + `votes` (MVP) |
 
 Las confirmaciones viven dentro del documento del partido: cada cambio es una transacción y todos ven la cancha
 actualizarse en vivo.
+
+## Flujo de usuario
+
+1. Entra con Google (si abre el link dentro de WhatsApp, la app le pide abrirlo en Safari o Chrome, porque Google bloquea el login ahí).
+2. Primer paso: elige su apodo, sus posiciones y su foto (la de Google, una subida o la inicial del apodo).
+3. En **Mi perfil** (su foto arriba a la derecha) puede cambiar todo eso cuando quiera.
 
 ## Estructura
 

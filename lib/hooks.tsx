@@ -4,17 +4,49 @@ import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { onAuthStateChanged, type User } from "firebase/auth";
 import { collection, doc, onSnapshot, query, where } from "firebase/firestore";
 import { auth, db } from "./firebase";
-import type { Group, Match, Member } from "./model";
+import type { Group, Match, Member, Profile } from "./model";
 import { matchState, mvpWinner, startMs } from "./model";
 import type { TeamCtx } from "./data";
 
-// ───────── Sesión ─────────
-const AuthCtx = createContext<{ user: User | null; loading: boolean }>({ user: null, loading: true });
+// ───────── Sesión + perfil ─────────
+type AuthState = { user: User | null; profile: Profile | null; loading: boolean };
+const AuthCtx = createContext<AuthState>({ user: null, profile: null, loading: true });
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<{ user: User | null; loading: boolean }>({ user: null, loading: true });
-  useEffect(() => onAuthStateChanged(auth, (user) => setState({ user, loading: false })), []);
-  return <AuthCtx.Provider value={state}>{children}</AuthCtx.Provider>;
+  const [user, setUser] = useState<User | null | undefined>(undefined);
+  const [profile, setProfile] = useState<Profile | null | undefined>(undefined);
+  useEffect(() => onAuthStateChanged(auth, (u) => setUser(u)), []);
+  useEffect(() => {
+    if (!user) {
+      setProfile(user === null ? null : undefined);
+      return;
+    }
+    setProfile(undefined);
+    return onSnapshot(
+      doc(db, "users", user.uid),
+      (s) => {
+        const d = s.data();
+        setProfile(
+          d
+            ? {
+                nickname: d.nickname ?? "",
+                positions: d.positions ?? [],
+                photoURL: d.photoURL ?? null,
+                googlePhotoURL: d.googlePhotoURL ?? user.photoURL ?? null,
+              }
+            : { nickname: "", positions: [], photoURL: user.photoURL ?? null, googlePhotoURL: user.photoURL ?? null },
+        );
+      },
+      () => setProfile(null),
+    );
+    // Solo cuando cambia la persona (no en cada refresco del token)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user === undefined ? "?" : user?.uid ?? null]);
+  const value = useMemo(
+    () => ({ user: user ?? null, profile: profile ?? null, loading: user === undefined || (!!user && profile === undefined) }),
+    [user, profile],
+  );
+  return <AuthCtx.Provider value={value}>{children}</AuthCtx.Provider>;
 }
 export const useAuth = () => useContext(AuthCtx);
 

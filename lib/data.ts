@@ -8,6 +8,9 @@ import {
   deleteField,
   doc,
   getDoc,
+  getDocs,
+  query,
+  where,
   runTransaction,
   serverTimestamp,
   setDoc,
@@ -16,8 +19,9 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import type { User } from "firebase/auth";
-import { db } from "./firebase";
-import type { Match, Member, Player, Position } from "./model";
+import { getDownloadURL, ref as storageRef, uploadBytes } from "firebase/storage";
+import { db, storage } from "./firebase";
+import type { Match, Member, Player, Position, Profile } from "./model";
 import { matchState, playerScore } from "./model";
 import { balanceTeams, firstFreeSlot } from "./teams";
 import { formationSlots, FORMATS } from "./formations";
@@ -25,14 +29,63 @@ import { localInputToIso } from "./time";
 
 export const displayName = (u: User) => u.displayName || u.email?.split("@")[0] || "Jugador";
 
-// ───────────────────────── Usuarios ─────────────────────────
+// ───────────────────────── Perfil ─────────────────────────
 
-export async function ensureUserDoc(u: User, name?: string) {
+/** Crea el documento del usuario la primera vez (sin apodo: eso lo elige en el primer paso). */
+export async function ensureUserDoc(u: User) {
   const ref = doc(db, "users", u.uid);
   const snap = await getDoc(ref);
-  if (!snap.exists() || name) {
-    await setDoc(ref, { name: name || displayName(u), email: u.email ?? null, createdAt: serverTimestamp() }, { merge: true });
+  const google = u.photoURL ?? null;
+  if (!snap.exists()) {
+    await setDoc(ref, { nickname: "", positions: [], photoURL: google, googlePhotoURL: google, email: u.email ?? null, createdAt: serverTimestamp() });
+  } else if (snap.data().googlePhotoURL !== google) {
+    await updateDoc(ref, { googlePhotoURL: google });
   }
+}
+
+const memberFields = (p: Profile) => ({ name: p.nickname, photoURL: p.photoURL ?? null, position: p.positions[0] ?? "ANY" });
+
+/** Guarda apodo, posiciones y foto, y los copia a todos mis grupos y a mis próximas pichangas. */
+export async function saveProfile(u: User, p: Profile) {
+  const nickname = p.nickname.trim();
+  if (nickname.length < 2) throw new Error("Tu apodo debe tener al menos 2 letras.");
+  if (nickname.length > 20) throw new Error("Tu apodo puede tener hasta 20 letras.");
+  const profile: Profile = { ...p, nickname };
+  await setDoc(doc(db, "users", u.uid), { nickname, positions: profile.positions, photoURL: profile.photoURL ?? null }, { merge: true });
+
+  const groups = await getDocs(query(collection(db, "groups"), where("memberIds", "array-contains", u.uid)));
+  const batch = writeBatch(db);
+  groups.forEach((g) => batch.update(doc(db, "groups", g.id, "members", u.uid), memberFields(profile)));
+  const ids = groups.docs.map((g) => g.id);
+  for (let i = 0; i < ids.length; i += 30) {
+    const ms = await getDocs(query(collection(db, "matches"), where("groupId", "in", ids.slice(i, i + 30))));
+    ms.forEach((m) => {
+      const data = m.data() as Match;
+      if (data.players?.[u.uid] && matchState({ ...data, id: m.id }) !== "finished") {
+        batch.update(m.ref, { [`players.${u.uid}.name`]: nickname, [`players.${u.uid}.photo`]: profile.photoURL ?? null });
+      }
+    });
+  }
+  await batch.commit();
+}
+
+/** Sube una foto de perfil (se reduce a 320 px) y devuelve su URL pública. */
+export async function uploadAvatar(u: User, file: File): Promise<string> {
+  if (!file.type.startsWith("image/")) throw new Error("Elige una imagen.");
+  const bitmap = await createImageBitmap(file);
+  const size = 320;
+  const scale = Math.max(size / bitmap.width, size / bitmap.height);
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx2d = canvas.getContext("2d")!;
+  const w = bitmap.width * scale;
+  const h = bitmap.height * scale;
+  ctx2d.drawImage(bitmap, (size - w) / 2, (size - h) / 2, w, h);
+  const blob: Blob = await new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error("No se pudo procesar la imagen."))), "image/jpeg", 0.85));
+  const r = storageRef(storage, `avatars/${u.uid}.jpg`);
+  await uploadBytes(r, blob, { contentType: "image/jpeg" });
+  return `${await getDownloadURL(r)}&v=${Date.now()}`;
 }
 
 // ───────────────────────── Grupos ─────────────────────────
@@ -43,7 +96,7 @@ function newCode() {
   return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
 }
 
-export async function createGroup(u: User, name: string) {
+export async function createGroup(u: User, profile: Profile, name: string) {
   name = name.trim();
   if (name.length < 2) throw new Error("Ponle un nombre al grupo.");
   let code = newCode();
@@ -52,12 +105,7 @@ export async function createGroup(u: User, name: string) {
   const batch = writeBatch(db);
   batch.set(gref, { name, code, createdBy: u.uid, memberIds: [u.uid], adminIds: [u.uid], createdAt: serverTimestamp() });
   batch.set(doc(db, "groupCodes", code), { groupId: gref.id, name });
-  batch.set(doc(db, "groups", gref.id, "members", u.uid), {
-    name: displayName(u),
-    rating: 3,
-    position: "ANY",
-    joinedAt: serverTimestamp(),
-  });
+  batch.set(doc(db, "groups", gref.id, "members", u.uid), { ...memberFields(profile), rating: 3, joinedAt: serverTimestamp() });
   await batch.commit();
   return gref.id;
 }
@@ -67,14 +115,14 @@ export async function lookupCode(code: string) {
   return snap.exists() ? (snap.data() as { groupId: string; name: string }) : null;
 }
 
-export async function joinGroup(u: User, code: string) {
+export async function joinGroup(u: User, profile: Profile, code: string) {
   const info = await lookupCode(code);
   if (!info) throw new Error("No existe un grupo con ese código.");
   const batch = writeBatch(db);
   batch.update(doc(db, "groups", info.groupId), { memberIds: arrayUnion(u.uid) });
   batch.set(
     doc(db, "groups", info.groupId, "members", u.uid),
-    { name: displayName(u), rating: 3, position: "ANY", joinedAt: serverTimestamp() },
+    { ...memberFields(profile), rating: 3, joinedAt: serverTimestamp() },
     { merge: true },
   );
   await batch.commit();
@@ -86,10 +134,6 @@ export async function leaveGroup(u: User, groupId: string) {
   batch.delete(doc(db, "groups", groupId, "members", u.uid));
   batch.update(doc(db, "groups", groupId), { memberIds: arrayRemove(u.uid), adminIds: arrayRemove(u.uid) });
   await batch.commit();
-}
-
-export async function updateMyPosition(u: User, groupId: string, position: Position) {
-  await updateDoc(doc(db, "groups", groupId, "members", u.uid), { position });
 }
 
 export async function setMemberRating(groupId: string, uid: string, rating: number) {
@@ -192,17 +236,18 @@ export async function rsvp(u: User, matchId: string, want: "in" | "out", ctx: Te
     const capacity = m.format * 2;
     const confirmed = Object.values(players).filter((p) => p.status === "in").length;
     const name = ctx.members[u.uid]?.name || displayName(u);
+    const photo = ctx.members[u.uid]?.photoURL ?? null;
 
     if (want === "in") {
       if (prev?.status === "in" || prev?.status === "waitlist") return;
       const status = confirmed >= capacity ? "waitlist" : "in";
-      players[u.uid] = { name, status, team: null, slot: null, paid: prev?.paid ?? false, at: Date.now() };
+      players[u.uid] = { name, photo, status, team: null, slot: null, paid: prev?.paid ?? false, at: Date.now() };
       if (status === "in") {
         if (m.teamMode === "balanced") rebalance(players, m.format, ctx);
         else autoPlace(players, u.uid, m.format, ctx);
       }
     } else {
-      players[u.uid] = { name, status: "out", team: null, slot: null, paid: prev?.paid ?? false, at: Date.now() };
+      players[u.uid] = { name, photo, status: "out", team: null, slot: null, paid: prev?.paid ?? false, at: Date.now() };
       if (prev?.status === "in") {
         // Se liberó un cupo: sube el primero de la lista de espera
         const next = Object.entries(players)

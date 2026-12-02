@@ -48,8 +48,8 @@ service cloud.firestore {
         allow read: if isMember(gid);
         allow create: if signedIn() && memberId == uid() && uid() in groupAfter(gid).memberIds;
         allow update: if isAdmin(gid)
-          || (signedIn() && memberId == uid() && onlyChanged(['position', 'name']))
-          || (signedIn() && memberId == uid() && uid() in groupAfter(gid).memberIds && onlyChanged(['name', 'rating', 'position', 'joinedAt']));
+          || (signedIn() && memberId == uid() && onlyChanged(['position', 'name', 'photoURL']))
+          || (signedIn() && memberId == uid() && uid() in groupAfter(gid).memberIds && onlyChanged(['name', 'rating', 'position', 'photoURL', 'joinedAt']));
         allow delete: if signedIn() && (memberId == uid() || isAdmin(gid));
       }
     }

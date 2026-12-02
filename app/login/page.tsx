@@ -2,7 +2,8 @@
 
 import { Suspense, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { AuthForms, Loading } from "@/components/forms";
+import { GoogleLogin, Loading } from "@/components/forms";
+import { Logo } from "@/components/ui";
 import { useAuth } from "@/lib/hooks";
 
 function LoginInner() {
@@ -16,10 +17,17 @@ function LoginInner() {
   }, [user, loading, next, router]);
   if (loading || user) return <Loading />;
   return (
-    <div style={{ maxWidth: 420, margin: "0 auto" }}>
-      <h1>Entra a la pichanga</h1>
-      <p className="muted">Crea tu cuenta en 10 segundos. Después solo confirmas con un toque.</p>
-      <AuthForms onDone={() => router.replace(next)} />
+    <div className="center" style={{ maxWidth: 420, margin: "0 auto", paddingTop: 40 }}>
+      <Logo size={72} />
+      <h1 style={{ fontSize: 48, marginTop: 18 }}>
+        Pichangas
+        <br />
+        PUCP
+      </h1>
+      <p className="muted" style={{ fontSize: 17, margin: "10px 0 26px" }}>
+        Entra con tu cuenta de Google. Tu foto aparecerá en la cancha cuando confirmes.
+      </p>
+      <GoogleLogin onDone={() => {}} />
     </div>
   );
 }

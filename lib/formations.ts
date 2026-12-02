@@ -12,7 +12,7 @@ export const FORMATION_ROWS: Record<number, { name: string; rows: number[] }> = 
 };
 
 const ROLE_BY_ROW: Role[] = ["GK", "DEF", "MID", "FWD"];
-const ROW_Y = [9, 34, 60, 86];
+const ROW_Y = [13, 37, 62, 86];
 
 export function formationSlots(format: number): Slot[] {
   const f = FORMATION_ROWS[format] ?? FORMATION_ROWS[7];

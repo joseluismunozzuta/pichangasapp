@@ -1,14 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import {
-  createUserWithEmailAndPassword,
-  GoogleAuthProvider,
-  sendPasswordResetEmail,
-  signInWithEmailAndPassword,
-  signInWithPopup,
-  updateProfile,
-} from "firebase/auth";
+import { GoogleAuthProvider, signInWithCredential, signInWithPopup } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { ensureUserDoc } from "@/lib/data";
 
@@ -33,17 +26,14 @@ export function useAction() {
 export function friendlyError(e: unknown): string {
   const code = (e as { code?: string })?.code ?? "";
   const map: Record<string, string> = {
-    "auth/invalid-credential": "Email o contraseña incorrectos.",
-    "auth/wrong-password": "Email o contraseña incorrectos.",
-    "auth/user-not-found": "No hay cuenta con ese email.",
-    "auth/email-already-in-use": "Ese email ya tiene cuenta. Entra con «Ya tengo cuenta».",
-    "auth/weak-password": "La contraseña debe tener al menos 6 caracteres.",
-    "auth/invalid-email": "Email inválido.",
     "auth/popup-closed-by-user": "Cerraste la ventana de Google antes de terminar.",
     "auth/popup-blocked": "El navegador bloqueó la ventana de Google. Permite ventanas emergentes e intenta de nuevo.",
     "auth/unauthorized-domain": "Este dominio no está autorizado en Firebase (Authentication > Settings > Authorized domains).",
     "auth/operation-not-allowed": "Este método de inicio de sesión no está activado en Firebase.",
+    "auth/cancelled-popup-request": "Ya hay una ventana de Google abierta.",
+    "auth/network-request-failed": "Sin conexión. Revisa tu internet e intenta de nuevo.",
     "permission-denied": "No tienes permiso para hacer eso.",
+    "storage/unauthorized": "No se pudo subir la foto (revisa las reglas de Storage).",
   };
   if (map[code]) return map[code];
   return (e as Error)?.message || "Algo salió mal. Intenta de nuevo.";
@@ -59,105 +49,71 @@ export function useInAppBrowser() {
   return inApp;
 }
 
-export function AuthForms({ onDone }: { onDone: () => void }) {
-  const [mode, setMode] = useState<"login" | "register">("register");
-  const { busy, error, run, setError } = useAction();
+export function GoogleLogin({ onDone }: { onDone: () => void }) {
+  const { busy, error, run } = useAction();
   const inApp = useInAppBrowser();
-  const [notice, setNotice] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [isAndroid, setIsAndroid] = useState(false);
+  useEffect(() => setIsAndroid(/Android/i.test(navigator.userAgent)), []);
+
+  // Solo con emuladores (pruebas automáticas): login de Google simulado sin ventana emergente
+  useEffect(() => {
+    if (process.env.NEXT_PUBLIC_USE_EMULATORS !== "1") return;
+    (window as unknown as Record<string, unknown>).__testGoogleLogin = (name: string, email: string) =>
+      run(async () => {
+        const token = JSON.stringify({ sub: email, email, name, email_verified: true });
+        const cred = await signInWithCredential(auth, GoogleAuthProvider.credential(token));
+        await ensureUserDoc(cred.user);
+        onDone();
+      });
+  }, [run, onDone]);
 
   const google = () =>
     run(async () => {
-      const cred = await signInWithPopup(auth, new GoogleAuthProvider());
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: "select_account" });
+      const cred = await signInWithPopup(auth, provider);
       await ensureUserDoc(cred.user);
       onDone();
     });
 
-  const submit = (fd: FormData) =>
-    run(async () => {
-      const email = String(fd.get("email") ?? "").trim();
-      const password = String(fd.get("password") ?? "");
-      if (mode === "register") {
-        const name = String(fd.get("name") ?? "").trim();
-        if (name.length < 2) throw new Error("Pon tu nombre (como te conocen en la pichanga).");
-        const cred = await createUserWithEmailAndPassword(auth, email, password);
-        await updateProfile(cred.user, { displayName: name });
-        await ensureUserDoc(cred.user, name);
-      } else {
-        const cred = await signInWithEmailAndPassword(auth, email, password);
-        await ensureUserDoc(cred.user);
-      }
-      onDone();
-    });
-
-  const reset = (email: string) =>
-    run(async () => {
-      if (!email) throw new Error("Escribe tu email arriba y vuelve a tocar «Olvidé mi contraseña».");
-      await sendPasswordResetEmail(auth, email);
-      setNotice("Te enviamos un correo para cambiar tu contraseña.");
-    });
+  if (inApp) {
+    const href = typeof window !== "undefined" ? location.href : "";
+    const intent = href.replace(/^https?:\/\//, "intent://") + "#Intent;scheme=https;package=com.android.chrome;end";
+    return (
+      <div className="notice stack">
+        <div>
+          <b>Abre este link en tu navegador.</b> WhatsApp abre las páginas en su propio navegador y ahí Google no deja iniciar sesión.
+        </div>
+        {isAndroid ? (
+          <a className="btn btn-primary btn-block" href={intent}>Abrir en Chrome</a>
+        ) : (
+          <div className="small">
+            En iPhone toca el ícono de compartir o <b>⋯</b> y elige <b>Abrir en Safari</b>.
+          </div>
+        )}
+        <button
+          type="button"
+          className="btn btn-block"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(href);
+              setCopied(true);
+            } catch {}
+          }}
+        >
+          {copied ? "¡Link copiado! Pégalo en Safari o Chrome" : "Copiar link"}
+        </button>
+      </div>
+    );
+  }
 
   return (
-    <div className="card">
-      {inApp ? (
-        <div className="notice">
-          Estás en el navegador de WhatsApp, donde Google no deja iniciar sesión. Toca <b>⋯</b> y elige <b>Abrir en Safari</b> o{" "}
-          <b>Abrir en Chrome</b>, o entra con tu email aquí abajo.
-        </div>
-      ) : (
-        <>
-          <button type="button" className="btn btn-google btn-lg btn-block" onClick={google} disabled={busy}>
-            <GoogleIcon /> Continuar con Google
-          </button>
-          <div className="divider">o con tu email</div>
-        </>
-      )}
-
-      <div className="seg seg-2" style={{ marginBottom: 16 }}>
-        <label>
-          <input type="radio" checked={mode === "register"} onChange={() => (setMode("register"), setError(null))} />
-          <span>Crear cuenta</span>
-        </label>
-        <label>
-          <input type="radio" checked={mode === "login"} onChange={() => (setMode("login"), setError(null))} />
-          <span>Ya tengo cuenta</span>
-        </label>
-      </div>
-      <form
-        className="form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          submit(new FormData(e.currentTarget));
-        }}
-      >
-        {mode === "register" && (
-          <label>
-            Tu nombre o apodo
-            <input name="name" placeholder="El Chino" autoComplete="nickname" required />
-          </label>
-        )}
-        <label>
-          Email
-          <input name="email" type="email" autoComplete="email" required />
-        </label>
-        <label>
-          Contraseña
-          <input name="password" type="password" autoComplete={mode === "register" ? "new-password" : "current-password"} minLength={6} required />
-        </label>
-        <button className="btn btn-primary btn-lg btn-block" disabled={busy}>
-          {busy ? "…" : mode === "register" ? "Crear cuenta" : "Entrar"}
-        </button>
-        {mode === "login" && (
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={(e) => reset(String(new FormData(e.currentTarget.form!).get("email") ?? "").trim())}
-          >
-            Olvidé mi contraseña
-          </button>
-        )}
-        {error && <p className="error">{error}</p>}
-        {notice && <p className="muted small">{notice}</p>}
-      </form>
+    <div className="stack">
+      <button type="button" className="btn btn-google btn-lg btn-block" onClick={google} disabled={busy}>
+        <GoogleIcon /> {busy ? "Conectando…" : "Entrar con Google"}
+      </button>
+      {error && <p className="error">{error}</p>}
     </div>
   );
 }
@@ -199,5 +155,9 @@ export function ShareButtons({ text, url }: { text: string; url: string }) {
 }
 
 export function Loading() {
-  return <p className="muted" style={{ marginTop: 32 }}>Cargando…</p>;
+  return (
+    <div className="loading" role="status" aria-label="Cargando">
+      <span className="ball" />
+    </div>
+  );
 }
