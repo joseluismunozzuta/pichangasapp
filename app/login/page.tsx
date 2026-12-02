@@ -25,7 +25,7 @@ function LoginInner() {
         PUCP
       </h1>
       <p className="muted" style={{ fontSize: 17, margin: "10px 0 26px" }}>
-        Entra con tu cuenta de Google. Tu foto aparecerá en la cancha cuando confirmes.
+        Los cupos vuelan. Asegura el tuyo con un toque, elige tu puesto en la cancha y pelea por el MVP de la fecha.
       </p>
       <GoogleLogin onDone={() => {}} />
     </div>
