@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth, useGroup, useGroupMatches, useGroupStats, useMatch, useMembers } from "@/lib/hooks";
-import { deleteMatch, reshuffle, rsvp, setScore, setTeamMode, takeSlot, togglePaid, voteMvp } from "@/lib/data";
+import { changeFormat, deleteMatch, reshuffle, rsvp, setScore, setTeamMode, takeSlot, togglePaid, voteMvp } from "@/lib/data";
+import { FORMATS } from "@/lib/formations";
 import { matchState, mvpTally, mvpWinner, playerScore, playersOf, startMs, type Match } from "@/lib/model";
 import { fmtDate, relative } from "@/lib/time";
 import { firstName } from "@/lib/util";
@@ -172,6 +173,34 @@ export function MatchView({ id }: { id: string }) {
               </button>
             </>
           )}
+        </div>
+      )}
+
+      {canManage && state === "upcoming" && (
+        <div className="card" style={{ marginTop: 12 }}>
+          <div className="kicker" style={{ marginBottom: 8 }}>Cambiar formato</div>
+          <div className="seg">
+            {FORMATS.map((f) => {
+              const fits = confirmed.length <= f * 2;
+              return (
+                <label key={f} title={fits ? "" : `Hay ${confirmed.length} confirmados: no entran en ${f}v${f}`}>
+                  <input
+                    type="radio"
+                    name="format-change"
+                    checked={m.format === f}
+                    disabled={!fits || act.busy || !ready}
+                    onChange={() => act.run(() => changeFormat(m.id, f, ctx))}
+                  />
+                  <span style={fits ? undefined : { opacity: 0.35, cursor: "not-allowed", textDecoration: "line-through" }}>
+                    {f}v{f}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+          <p className="muted small" style={{ marginBottom: 0 }}>
+            Al subir, entran los primeros de la lista de espera. Solo se puede bajar si los {confirmed.length} confirmados caben.
+          </p>
         </div>
       )}
 

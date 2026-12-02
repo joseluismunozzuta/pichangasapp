@@ -18,7 +18,7 @@ function LoginInner() {
   if (loading || user) return <Loading />;
   return (
     <div className="center" style={{ maxWidth: 420, margin: "0 auto", paddingTop: 40 }}>
-      <Logo size={72} />
+      <Logo size={112} variant="escudo" />
       <h1 style={{ fontSize: 48, marginTop: 18 }}>
         Pichangas
         <br />

@@ -57,15 +57,16 @@ export function Kit({ color, stroke = "rgba(255,255,255,.5)" }: { color: string;
   );
 }
 
-/** Logo: escudo azul con balón. */
-export function Logo({ size = 34 }: { size?: number }) {
+/** Logos de la PUCP: isotipo (barra superior) y escudo completo (portada e ingreso). */
+export function Logo({ size = 34, variant = "isotipo" }: { size?: number; variant?: "isotipo" | "escudo" }) {
   return (
-    <svg width={size} height={size * 1.12} viewBox="0 0 40 45" aria-hidden="true">
-      <path d="M20 1 L38 6 V22 C38 33 30 41 20 44.5 C10 41 2 33 2 22 V6 Z" fill="#fff" />
-      <path d="M20 4.2 L35 8.4 V22 C35 31 28.6 37.8 20 41.2 C11.4 37.8 5 31 5 22 V8.4 Z" fill="#0a1830" />
-      <circle cx="20" cy="22" r="10" fill="#fff" />
-      <path d="M20 16.6 L24.4 19.8 L22.7 25 H17.3 L15.6 19.8 Z" fill="#0a1830" />
-      <path d="M20 12 V16.6 M24.4 19.8 L29.4 18.5 M22.7 25 L25.8 29.4 M17.3 25 L14.2 29.4 M15.6 19.8 L10.6 18.5" stroke="#0a1830" strokeWidth="1.3" />
-    </svg>
+    <img
+      src={`/brand/pucp-${variant}.png`}
+      width={size}
+      height={size}
+      alt="PUCP"
+      className={variant === "isotipo" ? "logo-iso" : "logo-escudo"}
+      style={{ width: size, height: size }}
+    />
   );
 }

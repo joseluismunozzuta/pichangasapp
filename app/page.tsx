@@ -113,7 +113,7 @@ function Landing() {
     <>
       <section className="hero">
         <div className="row" style={{ gap: 12 }}>
-          <Logo size={44} />
+          <Logo size={56} variant="escudo" />
           <span className="kicker">Pichangas PUCP</span>
         </div>
         <h1 style={{ marginTop: 18 }}>

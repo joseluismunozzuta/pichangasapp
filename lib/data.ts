@@ -23,7 +23,7 @@ import { getDownloadURL, ref as storageRef, uploadBytes } from "firebase/storage
 import { db, storage } from "./firebase";
 import type { Match, Member, Player, Position, Profile } from "./model";
 import { matchState, playerScore } from "./model";
-import { balanceTeams, firstFreeSlot } from "./teams";
+import { balanceTeams, firstFreeSlot, placeInSlots } from "./teams";
 import { formationSlots, FORMATS } from "./formations";
 import { localInputToIso } from "./time";
 
@@ -331,6 +331,67 @@ export async function setTeamMode(matchId: string, mode: "free" | "balanced", ct
 
 export async function reshuffle(matchId: string, ctx: TeamCtx) {
   return setTeamMode(matchId, "balanced", ctx);
+}
+
+/**
+ * Cambia el formato de una pichanga ya creada (ej. 7v7 → 8v8 si se suman jugadores).
+ * - Subir: los primeros de la lista de espera entran a los cupos nuevos.
+ * - Bajar: solo si los confirmados entran en el nuevo formato (ej. 14 confirmados → hasta 7v7).
+ * Después se reacomodan los puestos en la nueva formación.
+ */
+export async function changeFormat(matchId: string, format: number, ctx: TeamCtx) {
+  if (!FORMATS.includes(format as (typeof FORMATS)[number])) throw new Error("Formato inválido.");
+  const ref = doc(db, "matches", matchId);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    const m = { id: snap.id, ...snap.data() } as Match;
+    if (m.format === format) return;
+    const players: Players = { ...(m.players ?? {}) };
+    const confirmed = Object.values(players).filter((p) => p.status === "in").length;
+    const capacity = format * 2;
+    if (confirmed > capacity) {
+      throw new Error(
+        `Hay ${confirmed} confirmados y un ${format}v${format} admite ${capacity}. Para bajar de formato tienen que bajarse ${confirmed - capacity} primero.`,
+      );
+    }
+    // Cupos nuevos: sube la lista de espera en orden de llegada
+    const waiting = Object.entries(players)
+      .filter(([, p]) => p.status === "waitlist")
+      .sort((a, b) => a[1].at - b[1].at)
+      .slice(0, capacity - confirmed);
+    for (const [uid, p] of waiting) players[uid] = { ...p, status: "in", team: null, slot: null };
+
+    if (m.teamMode === "balanced") {
+      rebalance(players, format, ctx);
+    } else {
+      // Modo libre: cada uno conserva su equipo y, en lo posible, su rol (arquero, defensa…)
+      const oldSlots = formationSlots(m.format);
+      const ins = Object.entries(players)
+        .filter(([, p]) => p.status === "in")
+        .sort((a, b) => a[1].at - b[1].at);
+      const teams: Record<"A" | "B", [string, Player][]> = { A: [], B: [] };
+      const loose: [string, Player][] = [];
+      for (const e of ins) (e[1].team ? teams[e[1].team] : loose).push(e);
+      // Si un equipo quedó con más jugadores que el nuevo formato, los últimos en llegar pasan al otro
+      for (const t of ["A", "B"] as const) while (teams[t].length > format) loose.push(teams[t].pop()!);
+      for (const e of loose) (teams.A.length <= teams.B.length ? teams.A : teams.B).push(e);
+      for (const t of ["A", "B"] as const) {
+        const placed = placeInSlots(
+          teams[t].map(([uid, p]) => ({
+            userId: uid,
+            score: 0,
+            position: p.team === t && p.slot !== null ? (oldSlots[p.slot]?.role ?? "ANY") : (ctx.members[uid]?.position ?? "ANY"),
+          })),
+          t,
+          format,
+        );
+        for (const a of placed) players[a.userId] = { ...players[a.userId], team: a.team, slot: a.slot };
+      }
+    }
+    // Si el nombre era el automático ("Pichanga 7v7"), se actualiza con el nuevo formato
+    const title = /^Pichanga \d+v\d+$/.test(m.title) ? `Pichanga ${format}v${format}` : m.title;
+    tx.update(ref, { format, players, title });
+  });
 }
 
 export async function togglePaid(matchId: string, uid: string, paid: boolean) {

@@ -11,7 +11,6 @@ export const metadata: Metadata = {
   title: { default: "Pichangas PUCP", template: "%s · Pichangas PUCP" },
   description: "Arma la pichanga, confirma en un toque y mira cómo quedan los equipos en la cancha.",
   metadataBase: new URL(process.env.URL || process.env.APP_URL || "http://localhost:3000"),
-  icons: { icon: "/icon.svg" },
 };
 
 export const viewport: Viewport = { themeColor: "#060e1d", width: "device-width", initialScale: 1 };
