@@ -18,8 +18,8 @@ La configuración web de Firebase está en [`lib/firebase-config.ts`](lib/fireba
 
 ## Desplegar en Netlify
 
-*Add new site → Import from GitHub →* este repo. Netlify detecta Next.js solo (ver `netlify.toml`); no hace falta
-configurar variables de entorno.
+*Add new site → Import from GitHub →* este repo. Netlify detecta Next.js solo (ver `netlify.toml`). Solo las notificaciones
+necesitan variables de entorno (ver abajo).
 
 ## Notificaciones push e instalación como app
 
