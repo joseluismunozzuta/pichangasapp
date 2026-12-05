@@ -5,20 +5,25 @@ import { arrayUnion, doc, setDoc } from "firebase/firestore";
 import { db, app } from "./firebase";
 import { VAPID_KEY } from "./firebase-config";
 
-export type NotifyType = "created" | "paid" | "joined";
+export type NotifyType = "created" | "paid" | "roster" | "balanced" | "changed" | "cancel";
 
-/** Pide al servidor que avise al grupo (pichanga creada, cancha pagada, alguien se unió). */
-export async function notify(user: User, type: NotifyType, matchId: string) {
+/**
+ * Pide al servidor que avise al grupo (pichanga creada, cancha pagada, cambios en la lista,
+ * equipos armados, cambio de hora o cancha, cancelación). Devuelve la respuesta, o null si falló.
+ */
+export async function notify(user: User, type: NotifyType, matchId: string): Promise<{ deleted?: boolean } | null> {
   try {
     const token = await user.getIdToken();
-    await fetch("/api/notify", {
+    const res = await fetch("/api/notify", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
       body: JSON.stringify({ type, matchId }),
       keepalive: true,
     });
+    return res.ok ? await res.json() : null;
   } catch {
     // Las notificaciones son un extra: si fallan, la app sigue funcionando
+    return null;
   }
 }
 

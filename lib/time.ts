@@ -9,6 +9,16 @@ export function localInputToIso(v: string): string {
   return d.toISOString();
 }
 
+/** Fecha -> 'YYYY-MM-DDTHH:mm' en hora de la app (para un input datetime-local) */
+export function toLocalInput(d: Date): string {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", { timeZone: APP_TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+      .formatToParts(d)
+      .map((x) => [x.type, x.value]),
+  );
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+}
+
 export function fmtDate(iso: string | number | Date, opts: Intl.DateTimeFormatOptions = {}) {
   return new Intl.DateTimeFormat("es-PE", {
     timeZone: APP_TZ,

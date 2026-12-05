@@ -3,13 +3,13 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth, useGroup, useGroupMatches, useGroupStats, useMatch, useMembers } from "@/lib/hooks";
-import { changeFormat, deleteMatch, reshuffle, rsvp, setScore, setTeamMode, takeSlot, togglePaid, undoBalance, voteMvp } from "@/lib/data";
+import { changeFormat, deleteMatch, updateMatchDetails, reshuffle, rsvp, setScore, setTeamMode, takeSlot, togglePaid, undoBalance, voteMvp } from "@/lib/data";
 import { useState } from "react";
 import { ConfirmPaidModal, FieldPayment } from "@/components/Payment";
 import { notify } from "@/lib/push";
 import { FORMATS } from "@/lib/formations";
 import { matchState, mvpTally, mvpWinner, playerScore, playersOf, startMs, type Match } from "@/lib/model";
-import { fmtDate, relative } from "@/lib/time";
+import { fmtDate, relative, toLocalInput } from "@/lib/time";
 import { firstName, soles } from "@/lib/util";
 import { Avatar, Kit } from "@/components/ui";
 import { Pitch, TEAM_COLORS, TEAM_NAMES } from "@/components/Pitch";
@@ -28,6 +28,7 @@ export function MatchView({ id }: { id: string }) {
   const { stats, ctx } = useGroupStats(group.data, members.data, groupMatches.data);
   const act = useAction();
   const [confirmPaid, setConfirmPaid] = useState(false);
+  const [editing, setEditing] = useState(false);
 
   if (match.loading || loading) return <Loading />;
   if (!m) return <div className="card" style={{ marginTop: 24 }}>Esta pichanga no existe o fue cancelada.</div>;
@@ -115,6 +116,16 @@ export function MatchView({ id }: { id: string }) {
         )}
       </div>
 
+      {canManage && state === "upcoming" && user && (
+        editing ? (
+          <EditDetails m={m} onDone={(changed) => (setEditing(false), changed && void notify(user, "changed", m.id))} />
+        ) : (
+          <button className="btn btn-sm btn-ghost" style={{ marginTop: 10 }} onClick={() => setEditing(true)}>
+            ✎ Editar nombre, fecha o cancha
+          </button>
+        )
+      )}
+
       {state === "finished" && m.scoreA !== null && (
         <div className="scoreboard" style={{ marginTop: 16 }}>
           <span className="team">
@@ -171,7 +182,12 @@ export function MatchView({ id }: { id: string }) {
       {canManage && state === "upcoming" && (
         <div className="row">
           {m.teamMode === "free" ? (
-            <button className="btn btn-sm" disabled={!ready || act.busy} onClick={() => act.run(() => setTeamMode(m.id, "balanced", ctx))}>
+            <button className="btn btn-sm" disabled={!ready || act.busy} onClick={() =>
+                act.run(async () => {
+                  await setTeamMode(m.id, "balanced", ctx);
+                  if (user) void notify(user, "balanced", m.id);
+                })
+              }>
               Que la app equilibre
             </button>
           ) : (
@@ -320,7 +336,13 @@ export function MatchView({ id }: { id: string }) {
           className="btn btn-danger btn-sm"
           style={{ marginTop: 24 }}
           onClick={() => {
-            if (confirm("¿Cancelar y borrar esta pichanga?")) act.run(async () => (await deleteMatch(m.id), router.push(`/groups/${m.groupId}`)));
+            if (confirm("¿Cancelar y borrar esta pichanga? Se avisará a los confirmados."))
+              act.run(async () => {
+                // El servidor avisa a los confirmados y la borra; si los avisos no están configurados, se borra desde aquí
+                const r = user ? await notify(user, "cancel", m.id) : null;
+                if (!r?.deleted) await deleteMatch(m.id);
+                router.push(`/groups/${m.groupId}`);
+              });
           }}
         >
           Cancelar y borrar pichanga
@@ -361,14 +383,19 @@ export function MatchView({ id }: { id: string }) {
                 <button className="btn btn-primary btn-lg" style={{ minWidth: 120 }} disabled={!ready || act.busy} onClick={() =>
                     act.run(async () => {
                       await rsvp(user, m.id, "in", ctx);
-                      void notify(user, "joined", m.id);
+                      void notify(user, "roster", m.id);
                     })
                   }>
                   {act.busy ? "…" : confirmed.length >= cap ? "Anotarme en espera" : "Voy"}
                 </button>
               )}
               {me?.status !== "out" && (
-                <button className="btn btn-lg btn-danger" disabled={!ready || act.busy} onClick={() => act.run(() => rsvp(user, m.id, "out", ctx))}>
+                <button className="btn btn-lg btn-danger" disabled={!ready || act.busy} onClick={() =>
+                    act.run(async () => {
+                      await rsvp(user, m.id, "out", ctx);
+                      void notify(user, "roster", m.id);
+                    })
+                  }>
                   {me ? "Me bajo" : "No voy"}
                 </button>
               )}
@@ -502,4 +529,60 @@ function downloadIcs(m: Match, url: string) {
   a.href = URL.createObjectURL(new Blob([body], { type: "text/calendar;charset=utf-8" }));
   a.download = `pichanga-${m.id}.ics`;
   a.click();
+}
+
+/** Formulario para cambiar nombre, fecha/hora o cancha. Avisa a los confirmados si algo cambió. */
+function EditDetails({ m, onDone }: { m: Match; onDone: (changed: boolean) => void }) {
+  const act = useAction();
+  const initial = toLocalInput(new Date(startMs(m)));
+  return (
+    <form
+      className="card form"
+      style={{ marginTop: 12 }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        const fd = new FormData(e.currentTarget);
+        const input = {
+          title: String(fd.get("title") ?? ""),
+          startsAt: String(fd.get("startsAt") ?? ""),
+          location: String(fd.get("location") ?? ""),
+          mapsUrl: String(fd.get("mapsUrl") ?? ""),
+        };
+        const changed = input.startsAt !== initial || input.location.trim() !== m.location;
+        act.run(async () => {
+          await updateMatchDetails(m.id, input);
+          onDone(changed);
+        });
+      }}
+    >
+      <label>
+        Nombre
+        <input name="title" defaultValue={m.title} maxLength={60} />
+      </label>
+      <div className="grid-2">
+        <label>
+          Fecha y hora
+          <input name="startsAt" type="datetime-local" defaultValue={initial} required />
+        </label>
+        <label>
+          Cancha
+          <input name="location" defaultValue={m.location} required maxLength={80} />
+        </label>
+      </div>
+      <label>
+        Link de Google Maps (opcional)
+        <input name="mapsUrl" type="url" defaultValue={m.mapsUrl ?? ""} placeholder="https://maps.app.goo.gl/…" />
+      </label>
+      <p className="muted small" style={{ margin: 0 }}>Si cambias la fecha o la cancha, les llega un aviso a los confirmados.</p>
+      <div className="row" style={{ justifyContent: "flex-end" }}>
+        <button type="button" className="btn btn-ghost" onClick={() => onDone(false)}>
+          Cancelar
+        </button>
+        <button className="btn btn-primary" disabled={act.busy}>
+          {act.busy ? "Guardando…" : "Guardar cambios"}
+        </button>
+      </div>
+      {act.error && <p className="error">{act.error}</p>}
+    </form>
+  );
 }

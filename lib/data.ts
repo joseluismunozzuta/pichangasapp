@@ -504,6 +504,26 @@ export async function removeVote(u: User, matchId: string) {
   await updateDoc(doc(db, "matches", matchId), { [`votes.${u.uid}`]: deleteField() });
 }
 
+/** Cambia nombre, fecha/hora o cancha (solo quien organiza). */
+export async function updateMatchDetails(
+  matchId: string,
+  input: { title: string; startsAt: string; location: string; mapsUrl: string },
+) {
+  if (!input.location.trim()) throw new Error("¿Dónde se juega?");
+  let iso: string;
+  try {
+    iso = localInputToIso(input.startsAt);
+  } catch {
+    throw new Error("Pon fecha y hora.");
+  }
+  await updateDoc(doc(db, "matches", matchId), {
+    title: input.title.trim() || "Pichanga",
+    startsAt: Timestamp.fromDate(new Date(iso)),
+    location: input.location.trim(),
+    mapsUrl: input.mapsUrl.trim() || null,
+  });
+}
+
 export async function deleteMatch(matchId: string) {
   await deleteDoc(doc(db, "matches", matchId));
 }

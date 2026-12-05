@@ -69,8 +69,8 @@ service cloud.firestore {
         && request.resource.data.createdBy == resource.data.createdBy
         // "notified" solo lo escribe el servidor (avisos ya enviados)
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['notified'])
-        // El pago de la cancha (a quién yapear, comprobante) solo lo marca quien la creó o un admin
-        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['fieldPaid', 'yape', 'receiptURL'])
+        // El pago de la cancha y los datos (nombre, fecha, cancha) solo los cambia quien la creó o un admin
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['fieldPaid', 'yape', 'receiptURL', 'title', 'startsAt', 'location', 'mapsUrl'])
             || resource.data.createdBy == uid() || isAdmin(resource.data.groupId));
       allow delete: if signedIn() && (resource.data.createdBy == uid() || isAdmin(resource.data.groupId));
     }

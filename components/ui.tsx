@@ -57,14 +57,14 @@ export function Kit({ color, stroke = "rgba(255,255,255,.5)" }: { color: string;
   );
 }
 
-/** Logos de la PUCP: isotipo (barra superior) y escudo completo (portada e ingreso). */
+/** Logo de Pichangas PUCP (isotipo PUCP fusionado con un balón). `variant` solo cambia la sombra. */
 export function Logo({ size = 34, variant = "isotipo" }: { size?: number; variant?: "isotipo" | "escudo" }) {
   return (
     <img
-      src={`/brand/pucp-${variant}.png`}
+      src="/brand/logo.png"
       width={size}
       height={size}
-      alt="PUCP"
+      alt="Pichangas PUCP"
       className={variant === "isotipo" ? "logo-iso" : "logo-escudo"}
       style={{ width: size, height: size }}
     />

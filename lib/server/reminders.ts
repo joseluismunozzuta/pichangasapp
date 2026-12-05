@@ -1,7 +1,7 @@
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import { adminApp } from "./admin";
 import { claim, sendToUsers } from "./push";
-import { hour, uidsWith, url, yapeLine, type ServerMatch } from "./match";
+import { firstName, hour, mvpOf, plural, teamName, uidsWith, url, yapeLine, type ServerMatch } from "./match";
 
 const H = 3600 * 1000;
 
@@ -11,6 +11,8 @@ const H = 3600 * 1000;
  * - 6 h y 2 h antes: a los confirmados
  * - 2 h después de que termina (dura 90 min): a los que jugaron, para votar al MVP;
  *   12 h más tarde, otra vez a los que aún no votaron
+ * - 12 h después de que termina: a quien no ha pagado su cuota
+ * - 24 h después de que termina: resultado y MVP para todo el grupo
  */
 export async function runReminders(now = Date.now()) {
   const app = adminApp();
@@ -58,8 +60,8 @@ export async function runReminders(now = Date.now()) {
         tag: `r-${m.id}`,
       });
     } else {
-      const unpaid = confirmed.filter((u) => !m.players[u]?.paid);
-      const paidUids = new Set(confirmed.filter((u) => m.players[u]?.paid));
+      const unpaid = confirmed.filter((u) => !m.players[u]?.paid && u !== m.createdBy);
+      const paidUids = new Set(confirmed.filter((u) => !unpaid.includes(u)));
       await sendToUsers(app, unpaid, {
         title: "⏱️ En 2 horas es la pichanga",
         body: `${hour(m)} en ${m.location}. ${yapeLine(m) || "Llega 10 minutos antes."}`,
@@ -76,11 +78,11 @@ export async function runReminders(now = Date.now()) {
     log.push(`${key}:${m.id}`);
   }
 
-  // Terminadas hace 2 a 24 h → votar MVP
+  // Terminadas hace 2 a 26 h → votar MVP, cobrar, anunciar resultado
   const END = 1.5 * H;
   const past = await db
     .collection("matches")
-    .where("startsAt", ">=", Timestamp.fromMillis(now - END - 24 * H))
+    .where("startsAt", ">=", Timestamp.fromMillis(now - END - 26 * H))
     .where("startsAt", "<=", Timestamp.fromMillis(now - END - 2 * H))
     .get();
   for (const d of past.docs) {
@@ -88,17 +90,49 @@ export async function runReminders(now = Date.now()) {
     const played = uidsWith(m, "in");
     if (played.length < 2) continue;
     const since = now - m.startsAt.toMillis() - END; // desde que terminó
-    const key = since >= 14 * H ? "mvp2" : "mvp1";
-    if (key === "mvp2" && !m.notified?.mvp1) continue; // el segundo aviso solo si hubo un primero
-    if (!(await claim(db, m.id, key))) continue;
-    const pending = played.filter((u) => !m.votes?.[u]);
-    await sendToUsers(app, pending, {
-      title: key === "mvp1" ? "🏆 ¿Quién fue el MVP?" : "🏆 Aún no votas por el MVP",
-      body: `${m.title}: elige a la figura del partido. Toma 5 segundos.`,
-      url: url(m),
-      tag: `mvp-${m.id}`,
-    });
-    log.push(`${key}:${m.id}`);
+
+    // Votar MVP (2 h) y segundo aviso (14 h) a quien no votó
+    const mvpKey = since >= 14 * H ? "mvp2" : "mvp1";
+    if (since < 24 * H && !(mvpKey === "mvp2" && !m.notified?.mvp1) && (await claim(db, m.id, mvpKey))) {
+      const pending = played.filter((u) => !m.votes?.[u]);
+      await sendToUsers(app, pending, {
+        title: mvpKey === "mvp1" ? "🏆 ¿Quién fue el MVP?" : "🏆 Aún no votas por el MVP",
+        body: `${m.title}: elige a la figura del partido. Toma 5 segundos.`,
+        url: url(m),
+        tag: `mvp-${m.id}`,
+      });
+      log.push(`${mvpKey}:${m.id}`);
+    }
+
+    // Cuota pendiente (12 h)
+    if (since >= 12 * H && m.priceTotal && (await claim(db, m.id, "pay"))) {
+      const unpaid = played.filter((u) => !m.players[u]?.paid && u !== m.createdBy); // quien organiza es quien cobra
+      await sendToUsers(app, unpaid, {
+        title: "💸 Te falta pagar la pichanga",
+        body: `${m.title}. ${yapeLine(m) || "Pásale tu cuota a quien organizó."} Luego márcate como pagado en la app.`,
+        url: url(m),
+        tag: `pay-${m.id}`,
+      });
+      log.push(`pay:${m.id}`);
+    }
+
+    // Resultado y MVP (24 h, cuando ya cerró la votación)
+    if (since >= 24 * H && (await claim(db, m.id, "result"))) {
+      const mvp = mvpOf(m);
+      const hasScore = m.scoreA != null && m.scoreB != null;
+      if (mvp || hasScore) {
+        const group = (await db.doc(`groups/${m.groupId}`).get()).data() as { memberIds: string[] } | undefined;
+        const score = hasScore ? `${teamName("A")} ${m.scoreA} – ${m.scoreB} ${teamName("B")}` : "";
+        const mvpName = mvp ? firstName(m.players[mvp.uid]?.name ?? "") : "";
+        await sendToUsers(app, group?.memberIds ?? played, {
+          title: mvp ? `🏆 ${mvpName} es el MVP de ${m.title}` : `📋 Resultado de ${m.title}`,
+          body: [score, mvp ? `MVP con ${plural(mvp.votes, "voto", "votos")}. ¡Felicitaciones!` : ""].filter(Boolean).join(" · "),
+          url: url(m),
+          tag: `result-${m.id}`,
+        });
+      }
+      log.push(`result:${m.id}`);
+    }
   }
   return { sent: log };
 }

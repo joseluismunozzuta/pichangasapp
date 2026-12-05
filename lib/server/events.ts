@@ -1,35 +1,53 @@
 import { getAuth } from "firebase-admin/auth";
-import { getFirestore } from "firebase-admin/firestore";
+import { FieldValue, getFirestore } from "firebase-admin/firestore";
+import type { App } from "firebase-admin/app";
 import { adminApp } from "./admin";
 import { claim, sendToUsers } from "./push";
-import { uidsWith, url, when, yapeLine, type ServerMatch } from "./match";
+import { firstName, plural, teamName, uidsWith, url, when, yapeLine, type ServerMatch } from "./match";
 
-export type EventType = "created" | "paid" | "joined";
+/**
+ * created  → pichanga creada (avisa al grupo)
+ * paid     → cancha pagada
+ * roster   → alguien confirmó o se bajó: se compara con la última foto de la lista y se avisa
+ *            se unió / se bajó / subiste de la lista de espera / quedan pocos cupos
+ * balanced → la app armó los equipos (a cada uno le dice en qué equipo juega)
+ * changed  → cambió la hora o la cancha
+ * cancel   → se cancela: avisa y el servidor borra la pichanga
+ * ("joined" se acepta como sinónimo de "roster" por compatibilidad)
+ */
+export type EventType = "created" | "paid" | "joined" | "roster" | "balanced" | "changed" | "cancel";
+
+type Result = { status: number; sent: number; reason?: string; deleted?: boolean };
+
+const REMINDER_KEYS = ["r24", "r6", "r2", "mvp1", "mvp2", "pay", "result"];
 
 /**
  * Avisos que dispara una acción en la app. El servidor revisa que lo que se anuncia de verdad pasó
  * (y que quien lo pide puede anunciarlo) antes de enviar, y nunca envía el mismo aviso dos veces.
  */
-export async function handleEvent(idToken: string, type: EventType, matchId: string) {
+export async function handleEvent(idToken: string, type: EventType, matchId: string): Promise<Result> {
   const app = adminApp();
   if (!app) return { status: 503, sent: 0, reason: "push no configurado" };
   const caller = await getAuth(app).verifyIdToken(idToken).catch(() => null);
   if (!caller) return { status: 401, sent: 0, reason: "token inválido" };
   const db = getFirestore(app);
+  const ref = db.doc(`matches/${matchId}`);
 
-  const snap = await db.doc(`matches/${matchId}`).get();
+  const snap = await ref.get();
   if (!snap.exists) return { status: 404, sent: 0, reason: "no existe" };
   const m = { id: snap.id, ...snap.data() } as ServerMatch;
   const group = (await db.doc(`groups/${m.groupId}`).get()).data() as { memberIds: string[]; adminIds: string[]; name: string } | undefined;
   if (!group?.memberIds?.includes(caller.uid)) return { status: 403, sent: 0, reason: "no es miembro" };
-  const isManager = m.createdBy === caller.uid || group.adminIds?.includes(caller.uid);
+  const isManager = m.createdBy === caller.uid || !!group.adminIds?.includes(caller.uid);
   const others = (uids: string[]) => uids.filter((u) => u !== caller.uid);
   const cap = m.format * 2;
   const confirmed = uidsWith(m, "in");
+  const upcoming = m.startsAt.toMillis() > Date.now();
 
   if (type === "created") {
     if (m.createdBy !== caller.uid) return { status: 403, sent: 0, reason: "no la creó" };
     if (!(await claim(db, m.id, "created"))) return { status: 200, sent: 0, reason: "ya enviado" };
+    await ref.update({ "notified.roster": rosterOf(m), "notified.details": detailsOf(m) });
     const sent = await sendToUsers(app, others(group.memberIds), {
       title: `⚽ Nueva pichanga en ${m.groupName}`,
       body: `${m.title} · ${when(m)} · ${m.location}. ${m.format}v${m.format}, ¿vas?`,
@@ -52,18 +70,153 @@ export async function handleEvent(idToken: string, type: EventType, matchId: str
     return { status: 200, sent };
   }
 
-  if (type === "joined") {
-    if (m.players?.[caller.uid]?.status !== "in") return { status: 409, sent: 0, reason: "no está confirmado" };
-    if (!(await claim(db, m.id, `joined_${caller.uid}`))) return { status: 200, sent: 0, reason: "ya enviado" };
-    const name = m.players[caller.uid]!.name;
-    const missing = cap - confirmed.length;
-    const sent = await sendToUsers(app, others([...confirmed, m.createdBy]), {
-      title: `🙋 ${name} se unió a la pichanga`,
-      body: `${m.title}: van ${confirmed.length}/${cap}. ${missing > 0 ? `Faltan ${missing}.` : "¡Completo!"}`,
+  if (type === "roster" || type === "joined") {
+    return rosterChanged(app, caller.uid, m.id, group.memberIds);
+  }
+
+  if (type === "balanced") {
+    if (m.teamMode !== "balanced") return { status: 409, sent: 0, reason: "no está equilibrado" };
+    if (!upcoming) return { status: 200, sent: 0, reason: "ya pasó" };
+    if (!(await claim(db, m.id, "balanced"))) return { status: 200, sent: 0, reason: "ya enviado" };
+    let sent = 0;
+    for (const t of ["A", "B"] as const) {
+      const team = confirmed.filter((u) => m.players[u]?.team === t);
+      const rivals = confirmed.length - team.length;
+      sent += await sendToUsers(app, others(team), {
+        title: `🧩 Equipos armados: juegas por los ${teamName(t)}`,
+        body: `${m.title} · ${when(m)} · ${team.length} vs ${rivals}. Revisa tu puesto en la cancha.`,
+        url: url(m),
+        tag: `teams-${m.id}`,
+      });
+    }
+    return { status: 200, sent };
+  }
+
+  if (type === "changed") {
+    if (!isManager) return { status: 403, sent: 0, reason: "no es organizador" };
+    const before = m.notified?.details;
+    const now = detailsOf(m);
+    if (before && before.at === now.at && before.location === now.location) return { status: 200, sent: 0, reason: "sin cambios" };
+    const timeChanged = !before || before.at !== now.at;
+    const placeChanged = !before || before.location !== now.location;
+    const update: Record<string, unknown> = { "notified.details": now };
+    // Si cambió la hora, los recordatorios se vuelven a programar
+    if (timeChanged) for (const k of REMINDER_KEYS) update[`notified.${k}`] = FieldValue.delete();
+    await ref.update(update);
+    if (!upcoming) return { status: 200, sent: 0, reason: "ya pasó" };
+    const title =
+      before && timeChanged && !placeChanged
+        ? "🕒 Cambió la hora de la pichanga"
+        : before && placeChanged && !timeChanged
+          ? "📍 Cambió la cancha"
+          : "📣 Cambió la pichanga";
+    const sent = await sendToUsers(app, others([...confirmed, ...uidsWith(m, "waitlist")]), {
+      title,
+      body: `${m.title}: ahora es ${when(m)} en ${m.location}. Si ya no puedes, bájate.`,
       url: url(m),
-      tag: `joined-${m.id}`,
+      tag: `changed-${m.id}`,
     });
     return { status: 200, sent };
   }
+
+  if (type === "cancel") {
+    if (!isManager) return { status: 403, sent: 0, reason: "no es organizador" };
+    let sent = 0;
+    if (upcoming) {
+      sent = await sendToUsers(app, others([...confirmed, ...uidsWith(m, "waitlist")]), {
+        title: "❌ Se canceló la pichanga",
+        body: `${m.title} · ${when(m)} en ${m.location}. ¡Nos vemos en la próxima!`,
+        url: `/groups/${m.groupId}`,
+        tag: `cancel-${m.id}`,
+      });
+    }
+    await ref.delete();
+    return { status: 200, sent, deleted: true };
+  }
   return { status: 400, sent: 0, reason: "tipo desconocido" };
+}
+
+const rosterOf = (m: ServerMatch) => Object.fromEntries(Object.entries(m.players ?? {}).map(([u, p]) => [u, p.status]));
+const detailsOf = (m: ServerMatch) => ({ at: m.startsAt.toMillis(), location: m.location });
+
+/** Compara la lista actual con la última que vio el servidor y avisa lo que cambió. */
+async function rosterChanged(app: App, callerUid: string, matchId: string, memberIds: string[]): Promise<Result> {
+  const db = getFirestore(app);
+  const ref = db.doc(`matches/${matchId}`);
+  const diff = await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) return null;
+    const m = { id: s.id, ...s.data() } as ServerMatch;
+    const now = rosterOf(m);
+    let prev = m.notified?.roster;
+    if (!prev) {
+      // Pichanga anterior a estos avisos: suponemos que solo cambió quien avisa
+      prev = { ...now };
+      delete prev[callerUid];
+    }
+    tx.update(ref, { "notified.roster": now });
+    return { m, prev, now };
+  });
+  if (!diff) return { status: 404, sent: 0, reason: "no existe" };
+  const { m, prev, now } = diff;
+  if (m.startsAt.toMillis() <= Date.now()) return { status: 200, sent: 0, reason: "ya empezó" };
+
+  const cap = m.format * 2;
+  const confirmed = uidsWith(m, "in");
+  const missing = cap - confirmed.length;
+  const prevMissing = cap - Object.values(prev).filter((st) => st === "in").length;
+  const nameOf = (u: string) => firstName(m.players[u]?.name ?? "Alguien");
+  const notMe = (uids: string[]) => uids.filter((u) => u !== callerUid);
+  const silent = memberIds.filter((u) => !m.players?.[u]);
+  const faltan = missing > 0 ? `Falta${missing === 1 ? "" : "n"} ${missing}.` : "¡Completo!";
+
+  const joined = Object.keys(now).filter((u) => now[u] === "in" && prev[u] !== "in" && prev[u] !== "waitlist");
+  const promoted = Object.keys(now).filter((u) => now[u] === "in" && prev[u] === "waitlist");
+  const left = Object.keys(prev).filter((u) => prev[u] === "in" && now[u] !== "in");
+  let sent = 0;
+
+  for (const u of joined) {
+    if (!(await claim(db, m.id, `joined_${u}`))) continue; // un aviso por persona, aunque entre y salga
+    sent += await sendToUsers(app, notMe([...confirmed, m.createdBy]).filter((x) => x !== u), {
+      title: `🙋 ${nameOf(u)} se unió a la pichanga`,
+      body: `${m.title}: van ${confirmed.length}/${cap}. ${faltan}`,
+      url: url(m),
+      tag: `roster-${m.id}`,
+    });
+  }
+
+  for (const u of promoted) {
+    sent += await sendToUsers(app, [u], {
+      title: "🎉 Se liberó un cupo: ¡ya estás dentro!",
+      body: `${m.title} · ${when(m)} en ${m.location}. Si al final no puedes, bájate para que entre otro.`,
+      url: url(m),
+      tag: `promoted-${m.id}`,
+    });
+  }
+
+  for (const u of left) {
+    if (!(await claim(db, m.id, `left_${u}`))) continue;
+    const inFromWaitlist = promoted.map(nameOf);
+    sent += await sendToUsers(app, notMe([...confirmed, m.createdBy]).filter((x) => x !== u && !promoted.includes(x)), {
+      title: `😬 Se bajó ${nameOf(u)}`,
+      body: inFromWaitlist.length
+        ? `${m.title}: entra ${inFromWaitlist.join(", ")} desde la lista de espera.`
+        : `${m.title}: van ${confirmed.length}/${cap}. ${faltan} ¿Alguien más se anima?`,
+      url: url(m),
+      tag: `roster-${m.id}`,
+    });
+  }
+
+  // Quedan 1 o 2 cupos: avisar a los que aún no respondieron (una vez por cantidad)
+  if ((missing === 1 || missing === 2) && missing !== prevMissing && !uidsWith(m, "waitlist").length) {
+    if (await claim(db, m.id, `spots${missing}`)) {
+      sent += await sendToUsers(app, silent, {
+        title: missing === 1 ? "🔥 Queda 1 cupo" : "🔥 Quedan 2 cupos",
+        body: `${m.title} · ${when(m)} en ${m.location}. Van ${confirmed.length}/${cap}, ¿te apuntas?`,
+        url: url(m),
+        tag: `spots-${m.id}`,
+      });
+    }
+  }
+  return { status: 200, sent, reason: plural(joined.length + promoted.length + left.length, "cambio", "cambios") };
 }

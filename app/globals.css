@@ -307,7 +307,7 @@ details summary { cursor: pointer; }
 }
 @keyframes bounce { from { transform: translateY(-18px); } to { transform: translateY(6px) scale(1.08, .92); } }
 @media (prefers-reduced-motion: reduce) { .loading .ball { animation: none; } }
-.logo-iso { border-radius: 50%; box-shadow: 0 0 0 2px var(--white); background: #0b2a5c; display: block; }
+.logo-iso { border-radius: 50%; display: block; }
 .logo-escudo { display: inline-block; filter: drop-shadow(0 8px 24px rgba(0,0,0,.45)); }
 
 /* ───────── Pago de la cancha ───────── */
