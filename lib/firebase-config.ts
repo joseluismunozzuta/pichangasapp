@@ -11,4 +11,4 @@ export const firebaseConfig = {
 
 // Clave pública de Web Push (Firebase Console → Configuración del proyecto → Cloud Messaging →
 // Certificados push web → Generar par de claves). Es pública: se puede dejar en el código.
-export const VAPID_KEY = "";
+export const VAPID_KEY = "BAJHGy80LjNpAPCUiPGfeeOODIWiziXnoF6qW3zulGAnSmtWeKn7HEBw37ZlzhLutD_p-RFxUzUiMdUo0xrJV6A";
