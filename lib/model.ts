@@ -68,6 +68,12 @@ export type Match = {
   scoreB: number | null;
   players: Record<string, Player>;
   votes: Record<string, string>;
+  /** Pago de la cancha: a quién yapear y comprobante */
+  fieldPaid?: boolean;
+  yape?: { number: string; name: string } | null;
+  receiptURL?: string | null;
+  /** Alineación elegida por los jugadores antes de "La app equilibra" (para deshacer) */
+  undoLayout?: Record<string, { team: "A" | "B" | null; slot: number | null }> | null;
 };
 
 export type PlayerRow = Player & { uid: string };

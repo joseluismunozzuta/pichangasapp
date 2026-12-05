@@ -120,6 +120,28 @@ export async function compressAvatar(file: File, maxBytes = AVATAR_MAX_BYTES): P
   throw new Error("No pudimos achicar esa imagen. Prueba con otra foto.");
 }
 
+/** Comprime una foto (ej. captura del Yape) sin recortarla: lado mayor hasta 1600 px y menos de 2 MB. */
+export async function compressPhoto(file: File, maxBytes = AVATAR_MAX_BYTES): Promise<Blob> {
+  if (file.type && !file.type.startsWith("image/")) throw new Error("Elige una imagen.");
+  const img = await loadImage(file);
+  const iw = "naturalWidth" in img ? img.naturalWidth : img.width;
+  const ih = "naturalHeight" in img ? img.naturalHeight : img.height;
+  for (const maxSide of [1600, 1200, 900, 600]) {
+    const scale = Math.min(1, maxSide / Math.max(iw, ih));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(iw * scale);
+    canvas.height = Math.round(ih * scale);
+    const c = canvas.getContext("2d")!;
+    c.imageSmoothingQuality = "high";
+    c.drawImage(img, 0, 0, canvas.width, canvas.height);
+    for (const quality of [0.85, 0.7, 0.55]) {
+      const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", quality));
+      if (blob && blob.size < maxBytes) return blob;
+    }
+  }
+  throw new Error("No pudimos achicar esa imagen. Prueba con otra foto.");
+}
+
 /** Sube la foto de perfil ya comprimida y devuelve su URL pública. */
 export async function uploadAvatar(u: User, file: File): Promise<string> {
   const blob = await compressAvatar(file);
@@ -324,13 +346,56 @@ export async function setTeamMode(matchId: string, mode: "free" | "balanced", ct
   await runTransaction(db, async (tx) => {
     const m = (await tx.get(ref)).data() as Match;
     const players: Players = { ...(m.players ?? {}) };
-    if (mode === "balanced") rebalance(players, m.format, ctx);
-    tx.update(ref, { teamMode: mode, players });
+    const update: Record<string, unknown> = { teamMode: mode, players };
+    if (mode === "balanced") {
+      // Guardar la alineación que eligieron los jugadores, para poder deshacer
+      if (m.teamMode === "free") {
+        update.undoLayout = Object.fromEntries(
+          Object.entries(players)
+            .filter(([, p]) => p.status === "in")
+            .map(([uid, p]) => [uid, { team: p.team, slot: p.slot }]),
+        );
+      }
+      rebalance(players, m.format, ctx);
+    } else {
+      update.undoLayout = null;
+    }
+    tx.update(ref, update);
   });
 }
 
 export async function reshuffle(matchId: string, ctx: TeamCtx) {
   return setTeamMode(matchId, "balanced", ctx);
+}
+
+/** Deshace "La app equilibra": vuelve a la alineación que habían elegido los jugadores. */
+export async function undoBalance(matchId: string, ctx: TeamCtx) {
+  const ref = doc(db, "matches", matchId);
+  await runTransaction(db, async (tx) => {
+    const m = (await tx.get(ref)).data() as Match;
+    const layout = m.undoLayout ?? {};
+    const players: Players = { ...(m.players ?? {}) };
+    const slots = formationSlots(m.format).length;
+    const taken = new Set<string>();
+    const pending: string[] = [];
+    const ins = Object.entries(players)
+      .filter(([, p]) => p.status === "in")
+      .sort((a, b) => a[1].at - b[1].at);
+    for (const [uid] of ins) {
+      const prev = layout[uid];
+      const key = prev && prev.team && prev.slot !== null && prev.slot < slots ? `${prev.team}${prev.slot}` : null;
+      if (key && !taken.has(key)) {
+        taken.add(key);
+        players[uid] = { ...players[uid], team: prev.team, slot: prev.slot };
+      } else {
+        players[uid] = { ...players[uid], team: null, slot: null };
+        pending.push(uid);
+      }
+    }
+    // Los que confirmaron después del equilibrado van al equipo con menos gente
+    for (const uid of pending) autoPlace(players, uid, m.format, ctx);
+    tx.update(ref, { teamMode: "free", players, undoLayout: null });
+  });
 }
 
 /**
@@ -392,6 +457,32 @@ export async function changeFormat(matchId: string, format: number, ctx: TeamCtx
     const title = /^Pichanga \d+v\d+$/.test(m.title) ? `Pichanga ${format}v${format}` : m.title;
     tx.update(ref, { format, players, title });
   });
+}
+
+/** Marca la cancha como pagada, con a quién yapear y la foto del comprobante (opcional). */
+export async function setFieldPayment(
+  u: User,
+  matchId: string,
+  input: { number: string; name: string; receipt?: File | null; keepReceipt?: string | null },
+) {
+  const number = input.number.replace(/\D/g, "");
+  if (number.length < 9) throw new Error("Pon el número de celular al que se yapea (9 dígitos).");
+  let receiptURL = input.keepReceipt ?? null;
+  if (input.receipt) {
+    const blob = await compressPhoto(input.receipt);
+    const r = storageRef(storage, `receipts/${u.uid}/${matchId}.jpg`);
+    await uploadBytes(r, blob, { contentType: "image/jpeg" });
+    receiptURL = `${await getDownloadURL(r)}&v=${Date.now()}`;
+  }
+  await updateDoc(doc(db, "matches", matchId), {
+    fieldPaid: true,
+    yape: { number, name: input.name.trim() },
+    receiptURL,
+  });
+}
+
+export async function unsetFieldPaid(matchId: string) {
+  await updateDoc(doc(db, "matches", matchId), { fieldPaid: false });
 }
 
 export async function togglePaid(matchId: string, uid: string, paid: boolean) {

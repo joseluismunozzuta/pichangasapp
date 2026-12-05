@@ -21,6 +21,26 @@ La configuración web de Firebase está en [`lib/firebase-config.ts`](lib/fireba
 *Add new site → Import from GitHub →* este repo. Netlify detecta Next.js solo (ver `netlify.toml`); no hace falta
 configurar variables de entorno.
 
+## Notificaciones push e instalación como app
+
+1. **Clave VAPID**: Firebase Console → Configuración del proyecto → Cloud Messaging →
+   *Certificados push web* → Generar par de claves. Pega la clave pública en `VAPID_KEY`
+   de `lib/firebase-config.ts`.
+2. **Cuenta de servicio** (para que el servidor envíe los avisos): Configuración del proyecto →
+   Cuentas de servicio → *Generar nueva clave privada*. En Netlify → Site configuration →
+   Environment variables agrega:
+   - `FIREBASE_CLIENT_EMAIL` = `client_email` del JSON
+   - `FIREBASE_PRIVATE_KEY` = `private_key` del JSON (con los `\n` tal cual)
+3. Vuelve a publicar `firestore.rules` y `storage.rules`.
+
+Avisos que se envían: pichanga creada, cancha pagada, se unió alguien, recordatorios 24 h / 6 h / 2 h
+antes (el de 2 h incluye a quién yapear si no has pagado) y votar MVP 2 h después de terminar
+(y otra vez 12 h después a quien no votó). Los recordatorios los corre la función programada
+`netlify/functions/reminders.mts` cada 10 minutos. Con `PUSH_DRY_RUN=1` solo se registran en el log.
+
+En iPhone las notificaciones solo funcionan con la app instalada (Compartir → «Agregar a inicio», iOS 16.4+).
+En Android/Chrome aparece el botón «Instalar».
+
 ## Correr en local
 
 Requisitos: Node 22.

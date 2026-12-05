@@ -5,3 +5,8 @@
 
 [build.environment]
   NODE_VERSION = "22"
+
+# Funciones propias (recordatorios programados en netlify/functions)
+[functions]
+  node_bundler = "esbuild"
+  external_node_modules = ["firebase-admin"]

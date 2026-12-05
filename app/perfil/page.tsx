@@ -6,6 +6,7 @@ import { signOut } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { Loading } from "@/components/forms";
 import { ProfileForm } from "@/components/ProfileForm";
+import { DeviceSettings } from "@/components/AppNudges";
 import { useAuth } from "@/lib/hooks";
 
 export default function ProfilePage() {
@@ -24,6 +25,7 @@ export default function ProfilePage() {
       <h1>Mi perfil</h1>
       <p className="muted small">{user.email}</p>
       <ProfileForm submitLabel="Guardar cambios" />
+      <DeviceSettings />
       <button className="btn btn-danger btn-block" style={{ marginTop: 28 }} onClick={() => signOut(auth).then(() => router.replace("/"))}>
         Cerrar sesión
       </button>

@@ -16,6 +16,11 @@ service cloud.firestore {
     match /users/{userId} {
       allow read: if signedIn();
       allow write: if signedIn() && uid() == userId;
+
+      // Tokens de notificaciones de cada dispositivo: solo los ve su dueño (y el servidor)
+      match /private/{docId} {
+        allow read, write: if signedIn() && uid() == userId;
+      }
     }
 
     // Código de invitación → grupo. Cualquiera con el link puede ver el nombre del grupo.
@@ -61,7 +66,12 @@ service cloud.firestore {
       allow create: if isMember(request.resource.data.groupId) && request.resource.data.createdBy == uid();
       allow update: if isMember(resource.data.groupId)
         && request.resource.data.groupId == resource.data.groupId
-        && request.resource.data.createdBy == resource.data.createdBy;
+        && request.resource.data.createdBy == resource.data.createdBy
+        // "notified" solo lo escribe el servidor (avisos ya enviados)
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['notified'])
+        // El pago de la cancha (a quién yapear, comprobante) solo lo marca quien la creó o un admin
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['fieldPaid', 'yape', 'receiptURL'])
+            || resource.data.createdBy == uid() || isAdmin(resource.data.groupId));
       allow delete: if signedIn() && (resource.data.createdBy == uid() || isAdmin(resource.data.groupId));
     }
   }

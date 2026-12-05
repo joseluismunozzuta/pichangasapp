@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useAuth, useGroup, useGroupMatches, useGroupStats, useMembers } from "@/lib/hooks";
 import { createMatch, leaveGroup, setMemberRating, toggleAdmin } from "@/lib/data";
 import { Avatar, Crest } from "@/components/ui";
+import { notify } from "@/lib/push";
 import { Loading, ShareButtons, useAction } from "@/components/forms";
 import { MatchCard } from "@/components/MatchCard";
 import { FORMATS, ROLE_LABEL } from "@/lib/formations";
@@ -99,6 +100,7 @@ export default function GroupPage({ params }: { params: Promise<{ id: string }> 
                   },
                   ctx,
                 );
+                void notify(user, "created", mid);
                 router.push(`/matches/${mid}`);
               });
             }}

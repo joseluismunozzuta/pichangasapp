@@ -3,7 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth, useGroup, useGroupMatches, useGroupStats, useMatch, useMembers } from "@/lib/hooks";
-import { changeFormat, deleteMatch, reshuffle, rsvp, setScore, setTeamMode, takeSlot, togglePaid, voteMvp } from "@/lib/data";
+import { changeFormat, deleteMatch, reshuffle, rsvp, setScore, setTeamMode, takeSlot, togglePaid, undoBalance, voteMvp } from "@/lib/data";
+import { useState } from "react";
+import { ConfirmPaidModal, FieldPayment } from "@/components/Payment";
+import { notify } from "@/lib/push";
 import { FORMATS } from "@/lib/formations";
 import { matchState, mvpTally, mvpWinner, playerScore, playersOf, startMs, type Match } from "@/lib/model";
 import { fmtDate, relative } from "@/lib/time";
@@ -24,6 +27,7 @@ export function MatchView({ id }: { id: string }) {
   const groupMatches = useGroupMatches(m?.groupId, isMember);
   const { stats, ctx } = useGroupStats(group.data, members.data, groupMatches.data);
   const act = useAction();
+  const [confirmPaid, setConfirmPaid] = useState(false);
 
   if (match.loading || loading) return <Loading />;
   if (!m) return <div className="card" style={{ marginTop: 24 }}>Esta pichanga no existe o fue cancelada.</div>;
@@ -175,6 +179,11 @@ export function MatchView({ id }: { id: string }) {
               <button className="btn btn-sm" disabled={!ready || act.busy} onClick={() => act.run(() => reshuffle(m.id, ctx))}>
                 Volver a sortear
               </button>
+              {m.undoLayout && (
+                <button className="btn btn-sm" disabled={!ready || act.busy} onClick={() => act.run(() => undoBalance(m.id, ctx))}>
+                  ↶ Deshacer
+                </button>
+              )}
               <button className="btn btn-sm btn-ghost" disabled={act.busy} onClick={() => act.run(() => setTeamMode(m.id, "free", ctx))}>
                 Dejar que elijan
               </button>
@@ -211,6 +220,12 @@ export function MatchView({ id }: { id: string }) {
         </div>
       )}
 
+      {canManage && state === "upcoming" && m.teamMode === "balanced" && m.undoLayout && (
+        <p className="muted small" style={{ marginTop: 6 }}>«Deshacer» vuelve a los puestos que cada jugador había elegido.</p>
+      )}
+
+      <FieldPayment m={m} user={user} canManage={canManage} perHead={perHead} />
+
       {state !== "upcoming" && confirmed.length > 1 && (
         <MvpSection m={m} uid={uid} canManage={canManage} myVote={myVote} tally={tally} nameOf={nameOf} photoOf={photoOf} mvpId={mvpId} act={act} />
       )}
@@ -233,7 +248,13 @@ export function MatchView({ id }: { id: string }) {
               </span>
               {m.priceTotal ? (
                 canManage || p.uid === uid ? (
-                  <button className={`btn btn-sm ${p.paid ? "" : "btn-ghost"}`} onClick={() => act.run(() => togglePaid(m.id, p.uid, !p.paid))}>
+                  <button
+                    className={`btn btn-sm ${p.paid ? "" : "btn-ghost"}`}
+                    onClick={() =>
+                      // Un jugador que no es admin confirma antes de marcarse como pagado
+                      !canManage && !p.paid ? setConfirmPaid(true) : act.run(() => togglePaid(m.id, p.uid, !p.paid))
+                    }
+                  >
                     {p.paid ? "✓ Pagó" : "Marcar pago"}
                   </button>
                 ) : p.paid ? (
@@ -308,6 +329,17 @@ export function MatchView({ id }: { id: string }) {
 
       {act.error && <p className="error">{act.error}</p>}
 
+      <ConfirmPaidModal
+        open={confirmPaid}
+        amount={perHead}
+        yape={m.yape}
+        onCancel={() => setConfirmPaid(false)}
+        onConfirm={() => {
+          setConfirmPaid(false);
+          if (uid) act.run(() => togglePaid(m.id, uid, true));
+        }}
+      />
+
       {state === "upcoming" && (
         <div className="sticky-cta">
           {!user || (!group.loading && !isMember) ? (
@@ -326,7 +358,12 @@ export function MatchView({ id }: { id: string }) {
                 )}
               </div>
               {me?.status !== "in" && me?.status !== "waitlist" && (
-                <button className="btn btn-primary btn-lg" style={{ minWidth: 120 }} disabled={!ready || act.busy} onClick={() => act.run(() => rsvp(user, m.id, "in", ctx))}>
+                <button className="btn btn-primary btn-lg" style={{ minWidth: 120 }} disabled={!ready || act.busy} onClick={() =>
+                    act.run(async () => {
+                      await rsvp(user, m.id, "in", ctx);
+                      void notify(user, "joined", m.id);
+                    })
+                  }>
                   {act.busy ? "…" : confirmed.length >= cap ? "Anotarme en espera" : "Voy"}
                 </button>
               )}
