@@ -8,6 +8,23 @@ import { firebaseConfig } from "../firebase-config";
  *   o FIREBASE_SERVICE_ACCOUNT con el JSON completo.
  * Sin credenciales las notificaciones simplemente no se envían.
  */
+/** Limpia la llave privada tal como suele quedar al pegarla en Netlify (comillas, \\n literales, \r). */
+function cleanKey(k: string) {
+  let key = k.trim();
+  if ((key.startsWith('"') && key.endsWith('"')) || (key.startsWith("'") && key.endsWith("'"))) key = key.slice(1, -1);
+  return key.replace(/\\n/g, "\n").replace(/\r/g, "");
+}
+
+/** Resumen (sin secretos) de qué credenciales encontró el servidor. */
+export function adminCredentialInfo() {
+  const email = process.env.FIREBASE_CLIENT_EMAIL ?? "";
+  const key = process.env.FIREBASE_PRIVATE_KEY ?? "";
+  if (process.env.FIREBASE_SERVICE_ACCOUNT) return "FIREBASE_SERVICE_ACCOUNT";
+  if (!email && process.env.FIRESTORE_EMULATOR_HOST) return "emulador local";
+  const k = cleanKey(key);
+  return `cuenta ${email.replace(/^(.{4}).*(@.*)$/, "$1…$2")} · llave ${k.includes("BEGIN PRIVATE KEY") && k.includes("\n") ? "con formato correcto" : "con formato raro"}`;
+}
+
 export function adminApp(): App | null {
   if (getApps().length) return getApps()[0]!;
   const projectId = firebaseConfig.projectId;
@@ -16,7 +33,7 @@ export function adminApp(): App | null {
   const key = process.env.FIREBASE_PRIVATE_KEY;
   if (json) return initializeApp({ credential: cert(JSON.parse(json)), projectId });
   if (email && key) {
-    return initializeApp({ credential: cert({ projectId, clientEmail: email, privateKey: key.replace(/\\n/g, "\n") }), projectId });
+    return initializeApp({ credential: cert({ projectId, clientEmail: email, privateKey: cleanKey(key) }), projectId });
   }
   if (process.env.FIRESTORE_EMULATOR_HOST) return initializeApp({ projectId }); // pruebas locales
   return null;

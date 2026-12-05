@@ -76,3 +76,18 @@ async function saveToken(user: User) {
     localStorage.setItem("push-token", token);
   } catch {}
 }
+
+export type TestStep = { ok: boolean; step: string; detail?: string };
+
+/** Envía una notificación de prueba a todos MIS dispositivos y devuelve el diagnóstico del servidor. */
+export async function testPush(user: User): Promise<TestStep[]> {
+  const token = await user.getIdToken();
+  const res = await fetch("/api/notify", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ type: "test" }),
+  }).catch((e: Error) => ({ ok: false, status: 0, json: async () => ({ steps: [{ ok: false, step: "Conexión", detail: e.message }] }) }));
+  const j = (await res.json().catch(() => null)) as { steps?: TestStep[] } | null;
+  if (j?.steps) return j.steps;
+  return [{ ok: false, step: "Servidor", detail: `La ruta /api/notify respondió ${res.status}. ¿Ya se desplegó la última versión?` }];
+}

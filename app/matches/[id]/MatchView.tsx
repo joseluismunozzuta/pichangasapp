@@ -7,7 +7,7 @@ import { changeFormat, deleteMatch, updateMatchDetails, reshuffle, rsvp, setScor
 import { useState } from "react";
 import { ConfirmPaidModal, FieldPayment } from "@/components/Payment";
 import { notify } from "@/lib/push";
-import { FORMATS } from "@/lib/formations";
+import { FORMATS, formationSlots } from "@/lib/formations";
 import { matchState, mvpTally, mvpWinner, playerScore, playersOf, startMs, type Match } from "@/lib/model";
 import { fmtDate, relative, toLocalInput } from "@/lib/time";
 import { firstName, soles } from "@/lib/util";
@@ -60,13 +60,24 @@ export function MatchView({ id }: { id: string }) {
   const perHeadNow = m.priceTotal && confirmed.length > 0 && confirmed.length < cap ? m.priceTotal / confirmed.length : null;
 
   const url = typeof window !== "undefined" ? `${location.origin}/matches/${m.id}` : "";
+  // Lista de WhatsApp: los dos últimos números son para los arqueros (🧤). Si alguien ya está en el arco
+  // de la cancha, va ahí; el resto se ordena por llegada desde arriba.
+  const slotsOf = formationSlots(m.format);
+  const isKeeper = (p: (typeof confirmed)[number]) => p.team !== null && p.slot !== null && slotsOf[p.slot]?.role === "GK";
+  const keepers = confirmed.filter(isKeeper).slice(0, 2);
+  const lineup: (string | null)[] = Array.from({ length: cap }, () => null);
+  keepers.forEach((p, i) => (lineup[cap - 1 - i] = p.name));
+  for (const p of confirmed.filter((p) => !keepers.includes(p))) {
+    const free = lineup.indexOf(null);
+    if (free >= 0) lineup[free] = p.name;
+  }
   // El clásico mensaje de lista de WhatsApp, pero generado por la app y con link para confirmar
   const waText = [
     `⚽ *${m.title}* — ${m.format}v${m.format}`,
     `📅 ${fmtDate(start, { weekday: "long" })}`,
     `📍 ${m.location}`,
     "",
-    ...Array.from({ length: cap }, (_, i) => `${i + 1}. ${confirmed[i] ? confirmed[i].name : ""}`),
+    ...lineup.map((name, i) => `${i + 1}. ${i >= cap - 2 ? "🧤 " : ""}${name ?? ""}`),
     waitlist.length ? `\n⏳ En espera: ${waitlist.map((p) => firstName(p.name)).join(", ")}` : "",
     "",
     confirmed.length < cap ? `Faltan ${cap - confirmed.length}. Confirma con un toque 👇` : "¡Completo! Lista de espera 👇",
