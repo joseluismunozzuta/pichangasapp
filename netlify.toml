@@ -5,6 +5,8 @@
 
 [build.environment]
   NODE_VERSION = "22"
+  # Las funciones corren en Node 22 (firebase-admin y sus dependencias lo agradecen)
+  AWS_LAMBDA_JS_RUNTIME = "nodejs22.x"
 
 # Funciones propias (recordatorios programados en netlify/functions)
 [functions]
