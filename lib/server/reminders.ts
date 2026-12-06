@@ -11,7 +11,8 @@ const H = 3600 * 1000;
  * - 6 h y 2 h antes: a los confirmados
  * - 2 h después de que termina (dura 90 min): a los que jugaron, para votar al MVP;
  *   12 h más tarde, otra vez a los que aún no votaron
- * - 12 h después de que termina: a quien no ha pagado su cuota
+ * - Cuota pendiente: cada 12 h desde que se creó la pichanga, a los inscritos que no han pagado,
+ *   solo si la cancha ya está pagada, hasta 24 h después de que termina
  * - 24 h después de que termina: resultado y MVP para todo el grupo
  */
 export async function runReminders(now = Date.now()) {
@@ -104,18 +105,6 @@ export async function runReminders(now = Date.now()) {
       log.push(`${mvpKey}:${m.id}`);
     }
 
-    // Cuota pendiente (12 h)
-    if (since >= 12 * H && m.priceTotal && (await claim(db, m.id, "pay"))) {
-      const unpaid = played.filter((u) => !m.players[u]?.paid && u !== m.createdBy); // quien organiza es quien cobra
-      await sendToUsers(app, unpaid, {
-        title: "💸 Te falta pagar la pichanga",
-        body: `${m.title}. ${yapeLine(m) || "Pásale tu cuota a quien organizó."} Luego márcate como pagado en la app.`,
-        url: url(m),
-        tag: `pay-${m.id}`,
-      });
-      log.push(`pay:${m.id}`);
-    }
-
     // Resultado y MVP (24 h, cuando ya cerró la votación)
     if (since >= 24 * H && (await claim(db, m.id, "result"))) {
       const mvp = mvpOf(m);
@@ -133,6 +122,30 @@ export async function runReminders(now = Date.now()) {
       }
       log.push(`result:${m.id}`);
     }
+  }
+  // Cuota pendiente: cada 12 h desde que se creó, a los confirmados que no pagaron (no a quien organiza,
+  // que es quien cobra). Se detiene cuando todos pagaron o 24 h después de que termina el partido.
+  const open = await db
+    .collection("matches")
+    .where("startsAt", ">=", Timestamp.fromMillis(now - END - 24 * H))
+    .get();
+  for (const d of open.docs) {
+    const m = { id: d.id, ...d.data() } as ServerMatch;
+    const created = m.createdAt?.toMillis?.();
+    if (!m.priceTotal || !created || !m.fieldPaid) continue; // solo cuando la cancha ya está pagada
+    const round = Math.floor((now - created) / (12 * H));
+    if (round < 1) continue;
+    const unpaid = uidsWith(m, "in").filter((u) => !m.players[u]?.paid && u !== m.createdBy);
+    if (!unpaid.length) continue;
+    if (!(await claim(db, m.id, `pay_${round}`))) continue;
+    const played = m.startsAt.toMillis() + END <= now;
+    await sendToUsers(app, unpaid, {
+      title: played ? "💸 Te falta pagar la pichanga" : "💸 Recuerda pagar tu cuota",
+      body: `${m.title}. ${yapeLine(m) || "Pásale tu cuota a quien organiza."} Luego márcate como pagado en la app.`,
+      url: url(m),
+      tag: `pay-${m.id}`,
+    });
+    log.push(`pay_${round}:${m.id}`);
   }
   return { sent: log };
 }

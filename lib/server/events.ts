@@ -19,7 +19,7 @@ export type EventType = "created" | "paid" | "joined" | "roster" | "balanced" | 
 
 type Result = { status: number; sent: number; reason?: string; deleted?: boolean };
 
-const REMINDER_KEYS = ["r24", "r6", "r2", "mvp1", "mvp2", "pay", "result"];
+const REMINDER_KEYS = ["r24", "r6", "r2", "mvp1", "mvp2", "result"];
 
 /**
  * Avisos que dispara una acción en la app. El servidor revisa que lo que se anuncia de verdad pasó
