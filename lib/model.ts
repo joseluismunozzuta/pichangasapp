@@ -49,6 +49,7 @@ export type Player = {
   paid: boolean;
   photo?: string | null;
   at: number; // ms, orden de llegada
+  removedBy?: string; // uid del organizador que lo bajó (si no se bajó él mismo)
 };
 
 export type Match = {

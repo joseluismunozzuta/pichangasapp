@@ -1,5 +1,5 @@
 import { getAuth } from "firebase-admin/auth";
-import { FieldValue, getFirestore } from "firebase-admin/firestore";
+import { FieldValue, getFirestore, type Firestore } from "firebase-admin/firestore";
 import type { App } from "firebase-admin/app";
 import { adminApp } from "./admin";
 import { claim, sendToUsers } from "./push";
@@ -71,7 +71,7 @@ export async function handleEvent(idToken: string, type: EventType, matchId: str
   }
 
   if (type === "roster" || type === "joined") {
-    return rosterChanged(app, caller.uid, m.id, group.memberIds);
+    return rosterChanged(app, caller.uid, isManager, m.id, group.memberIds);
   }
 
   if (type === "balanced") {
@@ -136,11 +136,19 @@ export async function handleEvent(idToken: string, type: EventType, matchId: str
   return { status: 400, sent: 0, reason: "tipo desconocido" };
 }
 
+/** Nombre de quien organiza, para el aviso al que bajaron (puede no estar anotado en la pichanga). */
+async function managerName(db: Firestore, m: ServerMatch, uid: string) {
+  const fromMatch = m.players?.[uid]?.name;
+  if (fromMatch) return firstName(fromMatch);
+  const member = (await db.doc(`groups/${m.groupId}/members/${uid}`).get()).data() as { name?: string } | undefined;
+  return member?.name ? firstName(member.name) : "El organizador";
+}
+
 const rosterOf = (m: ServerMatch) => Object.fromEntries(Object.entries(m.players ?? {}).map(([u, p]) => [u, p.status]));
 const detailsOf = (m: ServerMatch) => ({ at: m.startsAt.toMillis(), location: m.location });
 
 /** Compara la lista actual con la última que vio el servidor y avisa lo que cambió. */
-async function rosterChanged(app: App, callerUid: string, matchId: string, memberIds: string[]): Promise<Result> {
+async function rosterChanged(app: App, callerUid: string, isManager: boolean, matchId: string, memberIds: string[]): Promise<Result> {
   const db = getFirestore(app);
   const ref = db.doc(`matches/${matchId}`);
   const diff = await db.runTransaction(async (tx) => {
@@ -195,10 +203,20 @@ async function rosterChanged(app: App, callerUid: string, matchId: string, membe
   }
 
   for (const u of left) {
+    // ¿Lo bajó el organizador? (solo cuenta si quien avisa es organizador/admin y es quien lo bajó)
+    const removed = isManager && m.players[u]?.removedBy === callerUid && u !== callerUid;
+    if (removed && (await claim(db, m.id, `removed_${u}_${m.players[u]?.at ?? 0}`))) {
+      sent += await sendToUsers(app, [u], {
+        title: "🚫 Te bajaron de la pichanga",
+        body: `${await managerName(db, m, callerUid)} te sacó de ${m.title} · ${when(m)}. Si es un error, háblale.`,
+        url: url(m),
+        tag: `removed-${m.id}`,
+      });
+    }
     if (!(await claim(db, m.id, `left_${u}`))) continue;
     const inFromWaitlist = promoted.map(nameOf);
     sent += await sendToUsers(app, notMe([...confirmed, m.createdBy]).filter((x) => x !== u && !promoted.includes(x)), {
-      title: `😬 Se bajó ${nameOf(u)}`,
+      title: removed ? `🚫 ${nameOf(u)} no irá` : `😬 Se bajó ${nameOf(u)}`,
       body: inFromWaitlist.length
         ? `${m.title}: entra ${inFromWaitlist.join(", ")} desde la lista de espera.`
         : `${m.title}: van ${confirmed.length}/${cap}. ${faltan} ¿Alguien más se anima?`,

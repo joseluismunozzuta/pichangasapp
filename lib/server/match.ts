@@ -2,7 +2,7 @@ import type { Timestamp } from "firebase-admin/firestore";
 import { fmtDate } from "../time";
 import { soles } from "../util";
 
-type P = { name: string; status: "in" | "waitlist" | "out"; paid?: boolean; team?: "A" | "B" | null };
+type P = { name: string; status: "in" | "waitlist" | "out"; paid?: boolean; team?: "A" | "B" | null; removedBy?: string; at?: number };
 export type ServerMatch = {
   id: string;
   groupId: string;

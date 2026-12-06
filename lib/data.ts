@@ -310,18 +310,40 @@ export async function rsvp(u: User, matchId: string, want: "in" | "out", ctx: Te
       }
     } else {
       players[u.uid] = { name, photo, status: "out", team: null, slot: null, paid: prev?.paid ?? false, at: Date.now() };
-      if (prev?.status === "in") {
-        // Se liberó un cupo: sube el primero de la lista de espera
-        const next = Object.entries(players)
-          .filter(([, p]) => p.status === "waitlist")
-          .sort((a, b) => a[1].at - b[1].at)[0];
-        if (next) {
-          players[next[0]] = { ...next[1], status: "in" };
-          if (m.teamMode !== "balanced") autoPlace(players, next[0], m.format, ctx);
-        }
-        if (m.teamMode === "balanced") rebalance(players, m.format, ctx);
-      }
+      if (prev?.status === "in") fillFreedSpot(players, m, ctx);
     }
+    tx.update(ref, { players });
+  });
+}
+
+/** Se liberó un cupo: sube el primero de la lista de espera (y se reacomodan los equipos si toca). */
+function fillFreedSpot(players: Players, m: Match, ctx: TeamCtx) {
+  const next = Object.entries(players)
+    .filter(([, p]) => p.status === "waitlist")
+    .sort((a, b) => a[1].at - b[1].at)[0];
+  if (next) {
+    players[next[0]] = { ...next[1], status: "in" };
+    if (m.teamMode !== "balanced") autoPlace(players, next[0], m.format, ctx);
+  }
+  if (m.teamMode === "balanced") rebalance(players, m.format, ctx);
+}
+
+/**
+ * El organizador (o un admin) baja a un jugador: pasa a «No van», queda marcado quién lo bajó
+ * (para el aviso) y entra el primero de la lista de espera. Si ya había pagado, se conserva la marca.
+ */
+export async function removePlayer(by: User, matchId: string, uid: string, ctx: TeamCtx) {
+  const ref = doc(db, "matches", matchId);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error("Pichanga no encontrada");
+    const m = { id: snap.id, ...snap.data() } as Match;
+    if (matchState(m) === "finished") throw new Error("La pichanga ya terminó.");
+    const players: Players = { ...(m.players ?? {}) };
+    const prev = players[uid];
+    if (!prev || prev.status === "out") return;
+    players[uid] = { ...prev, status: "out", team: null, slot: null, at: Date.now(), removedBy: by.uid };
+    if (prev.status === "in") fillFreedSpot(players, m, ctx);
     tx.update(ref, { players });
   });
 }

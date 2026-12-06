@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth, useGroup, useGroupMatches, useGroupStats, useMatch, useMembers } from "@/lib/hooks";
-import { changeFormat, deleteMatch, updateMatchDetails, reshuffle, rsvp, setScore, setTeamMode, takeSlot, togglePaid, undoBalance, voteMvp } from "@/lib/data";
+import { changeFormat, deleteMatch, updateMatchDetails, removePlayer, reshuffle, rsvp, setScore, setTeamMode, takeSlot, togglePaid, undoBalance, voteMvp } from "@/lib/data";
 import { useState } from "react";
-import { ConfirmPaidModal, FieldPayment } from "@/components/Payment";
+import { ConfirmPaidModal, FieldPayment, Modal } from "@/components/Payment";
 import { notify } from "@/lib/push";
 import { FORMATS, formationSlots } from "@/lib/formations";
 import { matchState, mvpTally, mvpWinner, playerScore, playersOf, startMs, type Match } from "@/lib/model";
@@ -29,6 +29,7 @@ export function MatchView({ id }: { id: string }) {
   const act = useAction();
   const [confirmPaid, setConfirmPaid] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [removing, setRemoving] = useState<string | null>(null);
 
   if (match.loading || loading) return <Loading />;
   if (!m) return <div className="card" style={{ marginTop: 24 }}>Esta pichanga no existe o fue cancelada.</div>;
@@ -45,6 +46,8 @@ export function MatchView({ id }: { id: string }) {
   const out = players.filter((p) => p.status === "out");
   const me = uid ? m.players?.[uid] : undefined;
   const pending = isMember ? stats.filter((s) => !m.players?.[s.uid]) : [];
+  // El organizador/admin puede bajar a otros mientras la pichanga no empieza
+  const canRemove = (u: string) => canManage && state === "upcoming" && u !== uid;
 
   const tally = mvpTally(m);
   const mvpId = mvpWinner(m);
@@ -297,6 +300,16 @@ export function MatchView({ id }: { id: string }) {
                   <span className="pill pill-in">Pagó</span>
                 ) : null
               ) : null}
+              {canRemove(p.uid) && (
+                <button
+                  className="btn btn-sm btn-ghost btn-remove"
+                  aria-label={`Bajar a ${nameOf(p.uid)}`}
+                  title="No irá"
+                  onClick={() => setRemoving(p.uid)}
+                >
+                  ✕
+                </button>
+              )}
             </div>
           ))}
         </div>
@@ -310,6 +323,11 @@ export function MatchView({ id }: { id: string }) {
               <span key={p.uid} className="chip">
                 <Avatar name={nameOf(p.uid)} src={photoOf(p.uid)} size={28} />
                 {i + 1}. {nameOf(p.uid)}
+                {canRemove(p.uid) && (
+                  <button className="chip-x" aria-label={`Sacar a ${nameOf(p.uid)} de la espera`} onClick={() => setRemoving(p.uid)}>
+                    ✕
+                  </button>
+                )}
               </span>
             ))}
           </div>
@@ -381,6 +399,26 @@ export function MatchView({ id }: { id: string }) {
           if (uid) act.run(() => togglePaid(m.id, uid, true));
         }}
       />
+
+      {removing && m.players?.[removing] && (
+        <RemovePlayerModal
+          name={nameOf(removing)}
+          inWaitlist={m.players[removing].status === "waitlist"}
+          paid={!!m.priceTotal && m.players[removing].paid}
+          amount={perHead}
+          nextUp={m.players[removing].status === "in" && waitlist[0] ? nameOf(waitlist[0].uid) : null}
+          onCancel={() => setRemoving(null)}
+          onConfirm={() => {
+            const target = removing;
+            setRemoving(null);
+            if (user)
+              act.run(async () => {
+                await removePlayer(user, m.id, target, ctx);
+                void notify(user, "roster", m.id);
+              });
+          }}
+        />
+      )}
 
       {state === "upcoming" && (
         <div className="sticky-cta">
@@ -604,5 +642,56 @@ function EditDetails({ m, onDone }: { m: Match; onDone: (changed: boolean) => vo
       </div>
       {act.error && <p className="error">{act.error}</p>}
     </form>
+  );
+}
+
+/** Confirmación antes de bajar a alguien (solo organizador/admin). */
+function RemovePlayerModal({
+  name,
+  inWaitlist,
+  paid,
+  amount,
+  nextUp,
+  onCancel,
+  onConfirm,
+}: {
+  name: string;
+  inWaitlist: boolean;
+  paid: boolean;
+  amount: number | null;
+  nextUp: string | null;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const first = firstName(name);
+  return (
+    <Modal open onClose={onCancel} label={`Bajar a ${name}`}>
+      <div className="kicker" style={{ color: "var(--red)" }}>Bajar jugador</div>
+      <h3 style={{ fontSize: 28, margin: "6px 0 10px" }}>¿{first} no irá?</h3>
+      <p style={{ margin: 0 }}>
+        {inWaitlist ? (
+          <>Sale de la lista de espera y pasa a «No van».</>
+        ) : (
+          <>
+            Sale de los confirmados y pasa a «No van».{" "}
+            {nextUp ? <>Entra <b>{firstName(nextUp)}</b> desde la lista de espera.</> : <>Queda un cupo libre.</>}
+          </>
+        )}{" "}
+        Le llegará un aviso a {first} y al resto del grupo.
+      </p>
+      {paid && (
+        <p className="warn-box" style={{ marginTop: 12, marginBottom: 0 }}>
+          ⚠️ {first} ya pagó su cuota{amount ? <> ({soles(amount)})</> : null}. Acuérdate de devolvérsela o de cuadrarla con quien entre.
+        </p>
+      )}
+      <div className="row" style={{ marginTop: 18, justifyContent: "flex-end" }}>
+        <button className="btn btn-ghost" onClick={onCancel}>
+          Mejor no
+        </button>
+        <button className="btn btn-danger" onClick={onConfirm}>
+          Sí, no irá
+        </button>
+      </div>
+    </Modal>
   );
 }

@@ -328,3 +328,10 @@ details summary { cursor: pointer; }
 .nudge { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 12px 14px; border-radius: 14px; background: linear-gradient(135deg, rgba(47,107,255,.22), rgba(47,107,255,.06)); border: 1px solid rgba(47,107,255,.45); }
 .nudge .icon { flex: none; width: 38px; height: 38px; border-radius: 10px; background: var(--team-b); display: grid; place-items: center; }
 .steps { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 8px; }
+
+/* Bajar jugador (solo organizador/admin) */
+.btn-remove { padding: 6px 10px; color: var(--muted); }
+.btn-remove:hover { color: var(--red); border-color: rgba(255, 90, 95, .35); }
+.chip-x { margin-left: 2px; width: 22px; height: 22px; border-radius: 999px; border: 0; background: rgba(255,255,255,.08); color: inherit; font-size: 12px; line-height: 1; cursor: pointer; }
+.chip-x:hover { background: rgba(255, 90, 95, .25); color: var(--red); }
+.warn-box { padding: 10px 12px; border-radius: 10px; background: rgba(255, 212, 59, .1); border: 1px solid rgba(255, 212, 59, .35); font-size: 14px; }
