@@ -1,5 +1,6 @@
 // Firebase Admin (solo servidor: ruta /api/notify y función programada de Netlify).
 import { cert, getApps, initializeApp, type App } from "firebase-admin/app";
+import { initializeFirestore } from "firebase-admin/firestore";
 import { firebaseConfig } from "../firebase-config";
 
 /**
@@ -29,12 +30,14 @@ export function adminApp(): App | null {
   if (getApps().length) return getApps()[0]!;
   const projectId = firebaseConfig.projectId;
   const json = process.env.FIREBASE_SERVICE_ACCOUNT;
-  const email = process.env.FIREBASE_CLIENT_EMAIL;
+  const email = process.env.FIREBASE_CLIENT_EMAIL?.trim();
   const key = process.env.FIREBASE_PRIVATE_KEY;
-  if (json) return initializeApp({ credential: cert(JSON.parse(json)), projectId });
-  if (email && key) {
-    return initializeApp({ credential: cert({ projectId, clientEmail: email, privateKey: cleanKey(key) }), projectId });
-  }
-  if (process.env.FIRESTORE_EMULATOR_HOST) return initializeApp({ projectId }); // pruebas locales
-  return null;
+  let app: App;
+  if (json) app = initializeApp({ credential: cert(JSON.parse(json)), projectId });
+  else if (email && key) app = initializeApp({ credential: cert({ projectId, clientEmail: email, privateKey: cleanKey(key) }), projectId });
+  else if (process.env.FIRESTORE_EMULATOR_HOST) app = initializeApp({ projectId }); // pruebas locales
+  else return null;
+  // En funciones serverless, REST arranca mucho más rápido que gRPC (evita timeouts en frío)
+  if (!process.env.FIRESTORE_EMULATOR_HOST) initializeFirestore(app, { preferRest: true });
+  return app;
 }

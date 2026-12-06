@@ -82,12 +82,29 @@ export type TestStep = { ok: boolean; step: string; detail?: string };
 /** Envía una notificación de prueba a todos MIS dispositivos y devuelve el diagnóstico del servidor. */
 export async function testPush(user: User): Promise<TestStep[]> {
   const token = await user.getIdToken();
-  const res = await fetch("/api/notify", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ type: "test" }),
-  }).catch((e: Error) => ({ ok: false, status: 0, json: async () => ({ steps: [{ ok: false, step: "Conexión", detail: e.message }] }) }));
-  const j = (await res.json().catch(() => null)) as { steps?: TestStep[] } | null;
+  let res: Response;
+  try {
+    res = await fetch("/api/notify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ type: "test" }),
+    });
+  } catch (e) {
+    return [{ ok: false, step: "Conexión", detail: (e as Error).message }];
+  }
+  const text = await res.text().catch(() => "");
+  let j: { steps?: TestStep[]; error?: string } | null = null;
+  try {
+    j = JSON.parse(text);
+  } catch {}
   if (j?.steps) return j.steps;
-  return [{ ok: false, step: "Servidor", detail: `La ruta /api/notify respondió ${res.status}. ¿Ya se desplegó la última versión?` }];
+  // Respuesta que no armó nuestro código (función caída, timeout, página de error de Netlify…)
+  const snippet = text.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 300);
+  return [
+    {
+      ok: false,
+      step: `Servidor (HTTP ${res.status})`,
+      detail: j?.error ?? (snippet || "Respuesta vacía: la función se cayó antes de responder. Revisa Netlify → Logs → Functions."),
+    },
+  ];
 }
