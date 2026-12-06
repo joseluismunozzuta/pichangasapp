@@ -480,6 +480,7 @@ export async function setFieldPayment(
     fieldPaid: true,
     yape: { number, name: input.name.trim() },
     receiptURL,
+    fieldPaidBy: u.uid,
     // Desde aquí se cuentan los recordatorios de cuota (cada 12 h)
     ...(wasPaid ? {} : { fieldPaidAt: serverTimestamp() }),
   });

@@ -5,6 +5,7 @@ import type { User } from "firebase/auth";
 import { setFieldPayment, unsetFieldPaid } from "@/lib/data";
 import type { Match } from "@/lib/model";
 import { soles } from "@/lib/util";
+import { fmtDate } from "@/lib/time";
 import { notify } from "@/lib/push";
 import { useAction } from "./forms";
 
@@ -77,11 +78,18 @@ export function FieldPayment({
   user,
   canManage,
   perHead,
+  canCollect = false,
+  roster = [],
+  url = "",
 }: {
   m: Match;
   user: User | null;
   canManage: boolean;
   perHead: number | null;
+  /** Solo quien reservó la cancha ve el botón para cobrar por WhatsApp */
+  canCollect?: boolean;
+  roster?: { name: string; paid: boolean }[];
+  url?: string;
 }) {
   const [editing, setEditing] = useState(false);
   const [zoom, setZoom] = useState(false);
@@ -130,6 +138,18 @@ export function FieldPayment({
             {copied ? "¡Copiado!" : "Copiar"}
           </button>
         </div>
+      )}
+
+      {canCollect && m.yape && roster.length > 0 && (
+        <a
+          className="btn btn-wa btn-block"
+          style={{ marginTop: 12 }}
+          href={`https://wa.me/?text=${encodeURIComponent(collectText(m, roster, perHead, url))}`}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Cobrar cuotas por WhatsApp
+        </a>
       )}
 
       {canManage && !editing && (
@@ -249,4 +269,33 @@ function PaymentForm({ m, user, onDone }: { m: Match; user: User; onDone: () => 
       {act.error && <p className="error">{act.error}</p>}
     </form>
   );
+}
+
+/** Mensaje para cobrar: quiénes ya pagaron, quiénes faltan y a qué número yapear. */
+export function collectText(m: Match, roster: { name: string; paid: boolean }[], perHead: number | null, url: string) {
+  const paid = roster.filter((p) => p.paid);
+  const owe = roster.filter((p) => !p.paid);
+  const yape = m.yape!;
+  const lines = [
+    `💸 *Cuotas de la pichanga* — ${m.title}`,
+    `📅 ${fmtDate(m.startsAt.toMillis(), { weekday: "long" })}`,
+    perHead ? `💰 Cuota: *${soles(perHead)}* por cabeza` : "",
+    "",
+    `✅ *Ya pagaron (${paid.length}):*`,
+    ...(paid.length ? paid.map((p, i) => `${i + 1}. ${p.name}`) : ["Nadie todavía 👀"]),
+    "",
+  ];
+  if (owe.length) {
+    lines.push(
+      `⏳ *Faltan pagar (${owe.length}):*`,
+      ...owe.map((p, i) => `${i + 1}. ${p.name}`),
+      "",
+      `Yapeen${perHead ? ` sus ${soles(perHead)}` : " su cuota"} al *${formatPhone(yape.number)}*${yape.name ? ` (${yape.name})` : ""} 📲`,
+      "Y márquense como pagado en la app, no sean así 😅👇",
+    );
+  } else {
+    lines.push("🙌 ¡Todos pagaron! Gracias, cracks.");
+  }
+  if (url) lines.push(url);
+  return lines.filter((l, i, a) => !(l === "" && a[i - 1] === "")).join("\n");
 }

@@ -251,7 +251,16 @@ export function MatchView({ id }: { id: string }) {
         <p className="muted small" style={{ marginTop: 6 }}>«Deshacer» vuelve a los puestos que cada jugador había elegido.</p>
       )}
 
-      <FieldPayment m={m} user={user} canManage={canManage} perHead={perHead} />
+      <FieldPayment
+        m={m}
+        user={user}
+        canManage={canManage}
+        perHead={perHead}
+        // Botón de cobro: solo para quien reservó/pagó la cancha (o el organizador en pichangas antiguas)
+        canCollect={!!uid && (m.fieldPaidBy ? m.fieldPaidBy === uid : canManage) && !!m.priceTotal && state !== "finished"}
+        roster={confirmed.map((p) => ({ name: nameOf(p.uid), paid: p.paid }))}
+        url={url}
+      />
 
       {state !== "upcoming" && confirmed.length > 1 && (
         <MvpSection m={m} uid={uid} canManage={canManage} myVote={myVote} tally={tally} nameOf={nameOf} photoOf={photoOf} mvpId={mvpId} act={act} />

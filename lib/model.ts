@@ -71,6 +71,8 @@ export type Match = {
   /** Pago de la cancha: a quién yapear y comprobante */
   fieldPaid?: boolean;
   fieldPaidAt?: Timestamp | null;
+  /** Quién reservó/pagó la cancha (el que cobra las cuotas) */
+  fieldPaidBy?: string | null;
   yape?: { number: string; name: string } | null;
   receiptURL?: string | null;
   /** Alineación elegida por los jugadores antes de "La app equilibra" (para deshacer) */
