@@ -474,15 +474,19 @@ export async function setFieldPayment(
     await uploadBytes(r, blob, { contentType: "image/jpeg" });
     receiptURL = `${await getDownloadURL(r)}&v=${Date.now()}`;
   }
-  await updateDoc(doc(db, "matches", matchId), {
+  const ref = doc(db, "matches", matchId);
+  const wasPaid = (await getDoc(ref)).data()?.fieldPaid === true;
+  await updateDoc(ref, {
     fieldPaid: true,
     yape: { number, name: input.name.trim() },
     receiptURL,
+    // Desde aquí se cuentan los recordatorios de cuota (cada 12 h)
+    ...(wasPaid ? {} : { fieldPaidAt: serverTimestamp() }),
   });
 }
 
 export async function unsetFieldPaid(matchId: string) {
-  await updateDoc(doc(db, "matches", matchId), { fieldPaid: false });
+  await updateDoc(doc(db, "matches", matchId), { fieldPaid: false, fieldPaidAt: null });
 }
 
 export async function togglePaid(matchId: string, uid: string, paid: boolean) {

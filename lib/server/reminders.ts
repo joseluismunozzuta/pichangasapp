@@ -11,8 +11,8 @@ const H = 3600 * 1000;
  * - 6 h y 2 h antes: a los confirmados
  * - 2 h después de que termina (dura 90 min): a los que jugaron, para votar al MVP;
  *   12 h más tarde, otra vez a los que aún no votaron
- * - Cuota pendiente: cada 12 h desde que se creó la pichanga, a los inscritos que no han pagado,
- *   solo si la cancha ya está pagada, hasta 24 h después de que termina
+ * - Cuota pendiente: cada 12 h desde que se marcó la cancha como pagada, a los inscritos que no han
+ *   pagado, hasta que empieza el partido
  * - 24 h después de que termina: resultado y MVP para todo el grupo
  */
 export async function runReminders(now = Date.now()) {
@@ -123,24 +123,20 @@ export async function runReminders(now = Date.now()) {
       log.push(`result:${m.id}`);
     }
   }
-  // Cuota pendiente: cada 12 h desde que se creó, a los confirmados que no pagaron (no a quien organiza,
-  // que es quien cobra). Se detiene cuando todos pagaron o 24 h después de que termina el partido.
-  const open = await db
-    .collection("matches")
-    .where("startsAt", ">=", Timestamp.fromMillis(now - END - 24 * H))
-    .get();
+  // Cuota pendiente: cada 12 h desde que se marcó la cancha como pagada, a los confirmados que no pagaron
+  // (no a quien organiza, que es quien cobra). Se detiene cuando todos pagaron o al empezar el partido.
+  const open = await db.collection("matches").where("startsAt", ">", Timestamp.fromMillis(now)).get();
   for (const d of open.docs) {
     const m = { id: d.id, ...d.data() } as ServerMatch;
-    const created = m.createdAt?.toMillis?.();
-    if (!m.priceTotal || !created || !m.fieldPaid) continue; // solo cuando la cancha ya está pagada
-    const round = Math.floor((now - created) / (12 * H));
+    const paidAt = m.fieldPaidAt?.toMillis?.();
+    if (!m.fieldPaid || !paidAt) continue;
+    const round = Math.floor((now - paidAt) / (12 * H));
     if (round < 1) continue;
     const unpaid = uidsWith(m, "in").filter((u) => !m.players[u]?.paid && u !== m.createdBy);
     if (!unpaid.length) continue;
-    if (!(await claim(db, m.id, `pay_${round}`))) continue;
-    const played = m.startsAt.toMillis() + END <= now;
+    if (!(await claim(db, m.id, `pay_${paidAt}_${round}`))) continue;
     await sendToUsers(app, unpaid, {
-      title: played ? "💸 Te falta pagar la pichanga" : "💸 Recuerda pagar tu cuota",
+      title: "💸 Recuerda pagar tu cuota",
       body: `${m.title}. ${yapeLine(m) || "Pásale tu cuota a quien organiza."} Luego márcate como pagado en la app.`,
       url: url(m),
       tag: `pay-${m.id}`,

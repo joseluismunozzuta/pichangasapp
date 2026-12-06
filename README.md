@@ -37,7 +37,7 @@ Avisos que se envían:
 - Pichanga creada, cancha pagada, se unió alguien, se bajó alguien, subiste de la lista de espera,
   quedan 1 o 2 cupos, equipos armados por la app, cambio de hora o cancha y pichanga cancelada.
 - Recordatorios 24 h / 6 h / 2 h antes (el de 2 h incluye a quién yapear si no has pagado).
-- Cuota pendiente: cada 12 h desde que se creó la pichanga, a los inscritos que no pagaron, solo con la cancha ya pagada (hasta 24 h después del partido).
+- Cuota pendiente: cada 12 h desde que se marcó la cancha como pagada, a los inscritos que no pagaron, hasta que empieza el partido.
 - Después del partido: votar MVP (2 h después de terminar, y otra vez 12 h después a quien no votó),
   y resultado + MVP para todo el grupo (24 h).
 - Resumen semanal del grupo, los lunes 9 a. m.

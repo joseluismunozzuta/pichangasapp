@@ -16,6 +16,7 @@ export type ServerMatch = {
   players: Record<string, P>;
   votes: Record<string, string>;
   fieldPaid?: boolean;
+  fieldPaidAt?: Timestamp | null;
   yape?: { number: string; name: string } | null;
   teamMode?: "free" | "balanced";
   scoreA?: number | null;
