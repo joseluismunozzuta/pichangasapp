@@ -77,34 +77,3 @@ async function saveToken(user: User) {
   } catch {}
 }
 
-export type TestStep = { ok: boolean; step: string; detail?: string };
-
-/** Envía una notificación de prueba a todos MIS dispositivos y devuelve el diagnóstico del servidor. */
-export async function testPush(user: User): Promise<TestStep[]> {
-  const token = await user.getIdToken();
-  let res: Response;
-  try {
-    res = await fetch("/api/notify", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ type: "test" }),
-    });
-  } catch (e) {
-    return [{ ok: false, step: "Conexión", detail: (e as Error).message }];
-  }
-  const text = await res.text().catch(() => "");
-  let j: { steps?: TestStep[]; error?: string } | null = null;
-  try {
-    j = JSON.parse(text);
-  } catch {}
-  if (j?.steps) return j.steps;
-  // Respuesta que no armó nuestro código (función caída, timeout, página de error de Netlify…)
-  const snippet = text.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 300);
-  return [
-    {
-      ok: false,
-      step: `Servidor (HTTP ${res.status})`,
-      detail: j?.error ?? (snippet || "Respuesta vacía: la función se cayó antes de responder. Revisa Netlify → Logs → Functions."),
-    },
-  ];
-}

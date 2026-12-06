@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
-import { useAuth, useMyGroups } from "@/lib/hooks";
-import { enablePush, isIOS, isStandalone, pushSupport, refreshPushToken, registerSW, testPush, type TestStep } from "@/lib/push";
+import { useAuth } from "@/lib/hooks";
+import { enablePush, isIOS, isStandalone, pushSupport, refreshPushToken, registerSW } from "@/lib/push";
 import { useAction } from "./forms";
 import { Modal } from "./Payment";
 
@@ -246,52 +246,7 @@ export function DeviceSettings() {
         )}
       </div>
       {act.error && <p className="error">{act.error}</p>}
-      <PushTest />
       {modal}
-    </div>
-  );
-}
-
-/** TEMPORAL (desarrollo): solo admins. Manda una notificación de prueba a todos tus dispositivos. */
-function PushTest() {
-  const { user } = useAuth();
-  const groups = useMyGroups(user?.uid);
-  const [steps, setSteps] = useState<TestStep[] | null>(null);
-  const [busy, setBusy] = useState(false);
-  if (!user || !groups.data.some((g) => g.adminIds?.includes(user.uid))) return null;
-  return (
-    <div className="stack" style={{ borderTop: "1px solid var(--line)", paddingTop: 12 }}>
-      <div className="row between">
-        <span>
-          Prueba de notificaciones <span className="muted small">(solo admin)</span>
-        </span>
-        <button
-          className="btn btn-sm"
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            setSteps(null);
-            try {
-              setSteps(await testPush(user));
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          {busy ? "Enviando…" : "Enviar prueba"}
-        </button>
-      </div>
-      <p className="muted small" style={{ margin: 0 }}>Llega a todos los dispositivos donde activaste las notificaciones (por ejemplo, tu celular).</p>
-      {steps && (
-        <ul className="small" style={{ margin: 0, paddingLeft: 0, listStyle: "none" }}>
-          {steps.map((s, i) => (
-            <li key={i} style={{ margin: "4px 0", color: s.ok ? "#4ade80" : "#f87171" }}>
-              {s.ok ? "✓" : "✗"} {s.step}
-              {s.detail && <div className="muted" style={{ marginLeft: 16 }}>{s.detail}</div>}
-            </li>
-          ))}
-        </ul>
-      )}
     </div>
   );
 }
