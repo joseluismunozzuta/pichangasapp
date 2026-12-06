@@ -1,5 +1,5 @@
 import { getAuth } from "firebase-admin/auth";
-import { getFirestore } from "firebase-admin/firestore";
+import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { getMessaging } from "firebase-admin/messaging";
 import type { App } from "firebase-admin/app";
 import { adminCredentialInfo, adminApp } from "./admin";
@@ -82,8 +82,18 @@ export async function handleTest(idToken: string): Promise<{ status: number; ste
       webpush: { headers: { Urgency: "high", TTL: "600" } },
     }),
   );
-  res?.responses.forEach((r, i) =>
-    steps.push({ ok: r.success, step: `Dispositivo ${i + 1}`, detail: r.success ? "Entregado a Firebase ✓" : errText(r.error) }),
-  );
+  const dead: string[] = [];
+  res?.responses.forEach((r, i) => {
+    const code = r.error?.code ?? "";
+    const gone = code.includes("registration-token-not-registered") || code.includes("invalid-registration-token");
+    if (gone) dead.push(tokens[i]!);
+    steps.push({
+      ok: r.success,
+      step: `Dispositivo ${i + 1}`,
+      detail: r.success ? "Entregado a Firebase ✓" : gone ? "Dispositivo viejo o desinstalado: lo borré de tu lista ✓" : errText(r.error),
+    });
+  });
+  // Igual que en los avisos reales: los tokens muertos se borran para no volver a intentarlos
+  if (dead.length) await db.doc(`users/${caller.uid}/private/push`).update({ tokens: FieldValue.arrayRemove(...dead) }).catch(() => {});
   return done();
 }
