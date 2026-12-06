@@ -3,11 +3,14 @@ import { fetchMatchPreview } from "@/lib/rest";
 import { fmtDate } from "@/lib/time";
 
 export const runtime = "nodejs";
-export const size = { width: 1200, height: 630 };
-export const contentType = "image/png";
+export const dynamic = "force-dynamic";
+const size = { width: 1200, height: 630 };
 
 // Imagen de la vista previa en WhatsApp: cuántos van y cuántos faltan.
-export default async function OG({ params }: { params: Promise<{ id: string }> }) {
+// Es una ruta propia (no opengraph-image) porque Next sirve ese archivo con caché "immutable" de un año
+// y una URL fija, y así WhatsApp y el CDN se quedaban con el conteo viejo. Aquí la URL lleva ?v= con
+// el estado actual (ver previewVersion) y la respuesta caduca rápido.
+export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const m = await fetchMatchPreview(id);
   const cap = m ? m.format * 2 : 0;
@@ -32,6 +35,6 @@ export default async function OG({ params }: { params: Promise<{ id: string }> }
         </div>
       </div>
     ),
-    size,
+    { ...size, headers: { "Cache-Control": "public, max-age=60, s-maxage=60" } },
   );
 }

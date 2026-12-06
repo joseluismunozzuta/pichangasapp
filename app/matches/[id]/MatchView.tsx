@@ -10,7 +10,7 @@ import { notify } from "@/lib/push";
 import { FORMATS, formationSlots } from "@/lib/formations";
 import { matchState, mvpTally, mvpWinner, playerScore, playersOf, startMs, type Match } from "@/lib/model";
 import { fmtDate, relative, toLocalInput } from "@/lib/time";
-import { firstName, soles } from "@/lib/util";
+import { firstName, previewVersion, soles } from "@/lib/util";
 import { Avatar, Kit } from "@/components/ui";
 import { Pitch, TEAM_COLORS, TEAM_NAMES } from "@/components/Pitch";
 import { Loading, ShareButtons, useAction } from "@/components/forms";
@@ -62,7 +62,10 @@ export function MatchView({ id }: { id: string }) {
   // Si todavía no se llena, cuánto saldría entre los confirmados de hoy
   const perHeadNow = m.priceTotal && confirmed.length > 0 && confirmed.length < cap ? m.priceTotal / confirmed.length : null;
 
-  const url = typeof window !== "undefined" ? `${location.origin}/matches/${m.id}` : "";
+  // ?v= cambia cuando cambia la lista: WhatsApp guarda la vista previa por link, así que un link nuevo
+  // le obliga a generar la vista previa con el conteo de ahora y no la de la primera vez que se compartió
+  const v = previewVersion({ confirmed: confirmed.length, format: m.format, title: m.title, location: m.location ?? "", startsMs: start });
+  const url = typeof window !== "undefined" ? `${location.origin}/matches/${m.id}?v=${v}` : "";
   // Lista de WhatsApp: los dos últimos números son para los arqueros (🧤). Si alguien ya está en el arco
   // de la cancha, va ahí; el resto se ordena por llegada desde arriba.
   const slotsOf = formationSlots(m.format);
