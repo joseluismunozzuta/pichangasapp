@@ -32,19 +32,22 @@ export function ConfirmPaidModal({
   open,
   amount,
   yape,
+  guestName,
   onCancel,
   onConfirm,
 }: {
   open: boolean;
   amount: number | null;
   yape: Match["yape"];
+  /** Si se marca la cuota de un invitado (la paga quien lo trajo) */
+  guestName?: string | null;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
   return (
     <Modal open={open} onClose={onCancel} label="Confirmar pago">
       <div className="kicker" style={{ color: "var(--yellow-card)" }}>Antes de marcar</div>
-      <h3 style={{ fontSize: 28, margin: "6px 0 10px" }}>¿Ya pagaste de verdad?</h3>
+      <h3 style={{ fontSize: 28, margin: "6px 0 10px" }}>{guestName ? `¿Ya pagaste la cuota de ${guestName}?` : "¿Ya pagaste de verdad?"}</h3>
       <p style={{ margin: 0 }}>
         Marca «pagado» <b>solo si ya hiciste el Yape o el pago</b>
         {amount ? <> de {soles(amount)}</> : null}
@@ -53,7 +56,7 @@ export function ConfirmPaidModal({
             {" "}a {yape.name || "quien organiza"} ({formatPhone(yape.number)})
           </>
         ) : null}
-        . Todo el grupo verá que pagaste y el organizador lo usa para cuadrar la cancha.
+        . Todo el grupo verá que {guestName ? `${guestName} pagó` : "pagaste"} y el organizador lo usa para cuadrar la cancha.
       </p>
       <div className="row" style={{ marginTop: 18, justifyContent: "flex-end" }}>
         <button className="btn btn-ghost" onClick={onCancel}>

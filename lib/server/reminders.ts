@@ -132,9 +132,24 @@ export async function runReminders(now = Date.now()) {
     if (!m.fieldPaid || !paidAt) continue;
     const round = Math.floor((now - paidAt) / (12 * H));
     if (round < 1) continue;
-    const unpaid = uidsWith(m, "in").filter((u) => !m.players[u]?.paid && u !== m.createdBy);
-    if (!unpaid.length) continue;
+    const owing = uidsWith(m, "in").filter((u) => !m.players[u]?.paid && u !== m.createdBy);
+    if (!owing.length) continue;
     if (!(await claim(db, m.id, `pay_${paidAt}_${round}`))) continue;
+    // La cuota de un invitado se la recordamos a quien lo trajo
+    const unpaid = owing.filter((u) => !m.players[u]?.guestOf);
+    const guestsByHost: Record<string, string[]> = {};
+    for (const u of owing) {
+      const host = m.players[u]?.guestOf;
+      if (host) (guestsByHost[host] ??= []).push(firstName(m.players[u]!.name));
+    }
+    for (const [host, names] of Object.entries(guestsByHost)) {
+      await sendToUsers(app, [host], {
+        title: `💸 Falta la cuota de tu invitado ${names.join(" y ")}`,
+        body: `${m.title}. ${yapeLine(m) || "Pásale la cuota a quien organiza."} Luego márcalo como pagado en la app.`,
+        url: url(m),
+        tag: `pay-guest-${m.id}`,
+      });
+    }
     await sendToUsers(app, unpaid, {
       title: "💸 Recuerda pagar tu cuota",
       body: `${m.title}. ${yapeLine(m) || "Pásale tu cuota a quien organiza."} Luego márcate como pagado en la app.`,

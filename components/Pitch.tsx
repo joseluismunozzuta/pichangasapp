@@ -14,12 +14,16 @@ type Props = {
   mvpId: string | null;
   photoOf?: (uid: string) => string | null | undefined;
   balance?: { a: number; b: number } | null;
+  /** Invitados: nombre de quien lo trajo (null si no es invitado) */
+  hostOf?: (uid: string) => string | null;
+  /** Mis invitados (se marcan con borde naranja, como "yo" en dorado) */
+  mineIds?: string[];
 };
 
 export const TEAM_NAMES = { A: "Blancos", B: "Azules" } as const;
 export const TEAM_COLORS = { A: "#ffffff", B: "#2f6bff" } as const;
 
-export function Pitch({ format, players, meId, canPick, onPick, mvpId, photoOf, balance }: Props) {
+export function Pitch({ format, players, meId, canPick, onPick, mvpId, photoOf, balance, hostOf, mineIds = [] }: Props) {
   const slots = formationSlots(format);
   const confirmed = players.filter((p) => p.status === "in");
   const bySlot = (team: "A" | "B", idx: number) => confirmed.find((p) => p.team === team && p.slot === idx);
@@ -32,16 +36,24 @@ export function Pitch({ format, players, meId, canPick, onPick, mvpId, photoOf, 
       // Blancos abajo, Azules arriba (espejado), como la previa de un partido en la tele
       const left = team === "A" ? s.x : 100 - s.x;
       const top = team === "A" ? 100 - s.y / 2 : s.y / 2;
-      const cls = `player ${team.toLowerCase()} ${s.role === "GK" ? "gk" : ""} ${p ? "" : "empty"} ${p && p.uid === meId ? "me" : ""}`;
+      const host = p ? (hostOf?.(p.uid) ?? null) : null;
+      const cls = `player ${team.toLowerCase()} ${s.role === "GK" ? "gk" : ""} ${p ? "" : "empty"} ${p && p.uid === meId ? "me" : ""} ${host ? "guest" : ""} ${p && mineIds.includes(p.uid) ? "mine" : ""}`;
       const style = { left: `${left}%`, top: `${top}%` };
       if (p) {
         return (
-          <div key={`${team}${s.index}`} className={cls} style={style} title={`${p.name} · ${ROLE_LABEL[s.role]}`}>
+          <div
+            key={`${team}${s.index}`}
+            className={cls}
+            style={style}
+            title={`${p.name}${host ? ` · invitado de ${host}` : ""} · ${ROLE_LABEL[s.role]}`}
+          >
             <span className="disc">
               <Face name={p.name} src={photoOf?.(p.uid) ?? p.photo} />
               {p.uid === mvpId && <span className="badge-mvp" aria-label="MVP">★</span>}
+              {host && <span className="badge-guest" aria-label={`Invitado de ${host}`}>INV</span>}
             </span>
             <span className="pname">{firstName(p.name)}</span>
+            {host && <span className="guest-of">de {firstName(host)}</span>}
           </div>
         );
       }
@@ -83,6 +95,11 @@ export function Pitch({ format, players, meId, canPick, onPick, mvpId, photoOf, 
         {renderTeam("A")}
       </div>
       <TeamHead team="A" count={count("A")} format={format} formation={formation} pos="bottom" />
+      {hostOf && confirmed.some((p) => hostOf(p.uid)) && (
+        <p className="guest-legend muted small">
+          <span className="badge-guest">INV</span> Invitado: juega solo esta pichanga. Debajo va quién lo trajo.
+        </p>
+      )}
       {balancePct !== null && confirmed.length >= 4 && (
         <div className="strength small muted">
           <div className="row between">

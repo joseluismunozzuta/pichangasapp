@@ -42,12 +42,15 @@ export async function runWeekly(now = Date.now()) {
     const games: Record<string, number> = {};
     const mvps: Record<string, number> = {};
     for (const m of matches) {
-      for (const u of uidsWith(m, "in")) {
+      for (const u of uidsWith(m, "in").filter((u) => !m.players[u]?.guestOf)) {
         games[u] = (games[u] ?? 0) + 1;
         names[u] = firstName(m.players[u]!.name);
       }
       const mvp = mvpOf(m);
-      if (mvp) mvps[mvp.uid] = (mvps[mvp.uid] ?? 0) + 1;
+      if (mvp) {
+        mvps[mvp.uid] = (mvps[mvp.uid] ?? 0) + 1;
+        names[mvp.uid] ??= firstName(m.players[mvp.uid]?.name ?? "");
+      }
     }
     const top = (rec: Record<string, number>) => Object.entries(rec).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
     const mvpTop = top(mvps);

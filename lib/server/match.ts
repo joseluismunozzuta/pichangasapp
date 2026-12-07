@@ -2,7 +2,7 @@ import type { Timestamp } from "firebase-admin/firestore";
 import { fmtDate } from "../time";
 import { soles } from "../util";
 
-type P = { name: string; status: "in" | "waitlist" | "out"; paid?: boolean; team?: "A" | "B" | null; removedBy?: string; at?: number };
+type P = { name: string; status: "in" | "waitlist" | "out"; paid?: boolean; team?: "A" | "B" | null; removedBy?: string; at?: number; guestOf?: string };
 export type ServerMatch = {
   id: string;
   groupId: string;
@@ -33,6 +33,10 @@ export const uidsWith = (m: ServerMatch, status: P["status"]) =>
   Object.entries(m.players ?? {})
     .filter(([, p]) => p.status === status)
     .map(([u]) => u);
+
+/** Los invitados no tienen cuenta: sus avisos van a quien los trajo. */
+export const isGuestId = (m: ServerMatch, u: string) => !!m.players?.[u]?.guestOf;
+export const withoutGuests = (m: ServerMatch, uids: string[]) => uids.filter((u) => !isGuestId(m, u));
 
 export const when = (m: ServerMatch) => fmtDate(m.startsAt.toDate());
 export const hour = (m: ServerMatch) => fmtDate(m.startsAt.toDate(), { weekday: undefined, day: undefined, month: undefined });

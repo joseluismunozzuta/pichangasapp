@@ -3,12 +3,25 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth, useGroup, useGroupMatches, useGroupStats, useMatch, useMembers } from "@/lib/hooks";
-import { changeFormat, deleteMatch, updateMatchDetails, removePlayer, reshuffle, rsvp, setScore, setTeamMode, takeSlot, togglePaid, undoBalance, voteMvp } from "@/lib/data";
+import { addGuest, changeFormat, deleteMatch, dropGuest, updateMatchDetails, removePlayer, reshuffle, rsvp, setScore, setTeamMode, takeSlot, togglePaid, undoBalance, voteMvp } from "@/lib/data";
 import { useState } from "react";
 import { ConfirmPaidModal, FieldPayment, Modal } from "@/components/Payment";
 import { notify } from "@/lib/push";
-import { FORMATS, formationSlots } from "@/lib/formations";
-import { matchState, mvpTally, mvpWinner, playerScore, playersOf, startMs, type Match } from "@/lib/model";
+import { FORMATS, formationSlots, ROLE_LABEL } from "@/lib/formations";
+import {
+  controls,
+  GUEST_RATING,
+  guestsOf,
+  matchState,
+  MAX_GUESTS,
+  mvpTally,
+  mvpWinner,
+  playerScore,
+  playersOf,
+  startMs,
+  type Match,
+  type Position,
+} from "@/lib/model";
 import { fmtDate, relative, toLocalInput } from "@/lib/time";
 import { firstName, previewVersion, soles } from "@/lib/util";
 import { Avatar, Kit } from "@/components/ui";
@@ -27,7 +40,11 @@ export function MatchView({ id }: { id: string }) {
   const groupMatches = useGroupMatches(m?.groupId, isMember);
   const { stats, ctx } = useGroupStats(group.data, members.data, groupMatches.data);
   const act = useAction();
-  const [confirmPaid, setConfirmPaid] = useState(false);
+  // Id del jugador (yo o mi invitado) que se va a marcar como pagado
+  const [confirmPaid, setConfirmPaid] = useState<string | null>(null);
+  const [guestForm, setGuestForm] = useState(false);
+  // Modo libre: a quién muevo al tocar un puesto vacío (yo o uno de mis invitados)
+  const [mover, setMover] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
 
@@ -43,20 +60,41 @@ export function MatchView({ id }: { id: string }) {
   const players = playersOf(m);
   const confirmed = players.filter((p) => p.status === "in");
   const waitlist = players.filter((p) => p.status === "waitlist");
-  const out = players.filter((p) => p.status === "out");
+  // Los invitados bajados no se listan en «No van»: no son del grupo
+  const out = players.filter((p) => p.status === "out" && !p.guestOf);
   const me = uid ? m.players?.[uid] : undefined;
   const pending = isMember ? stats.filter((s) => !m.players?.[s.uid]) : [];
-  // El organizador/admin puede bajar a otros mientras la pichanga no empieza
-  const canRemove = (u: string) => canManage && state === "upcoming" && u !== uid;
+  // El organizador/admin puede bajar a otros mientras la pichanga no empieza; cada miembro, a sus invitados
+  const canRemove = (u: string) => state === "upcoming" && u !== uid && (canManage || m.players?.[u]?.guestOf === uid);
 
   const tally = mvpTally(m);
   const mvpId = mvpWinner(m);
   const myVote = uid ? m.votes?.[uid] : undefined;
   const nameOf = (u: string) => ctx.members[u]?.name ?? m.players?.[u]?.name ?? "—";
   const photoOf = (u: string) => (ctx.members[u] ? ctx.members[u].photoURL : m.players?.[u]?.photo) ?? null;
+  // Invitados: viven solo en esta pichanga y siempre se muestran con quién los trajo
+  const hostOf = (u: string) => {
+    const host = m.players?.[u]?.guestOf;
+    return host ? nameOf(host) : null;
+  };
+  const label = (u: string, short = false) => {
+    const host = hostOf(u);
+    const name = short ? firstName(nameOf(u)) : nameOf(u);
+    return host ? `${name} (inv. de ${firstName(host)})` : name;
+  };
+  const myGuests = uid && isMember ? guestsOf(m, uid) : [];
+  const movable = [...(uid && me?.status === "in" ? [uid] : []), ...myGuests.filter((g) => g.status === "in").map((g) => g.uid)];
+  const moverId = mover && movable.includes(mover) ? mover : (movable[0] ?? null);
+  const freePick = m.teamMode === "free" && state === "upcoming";
 
   const scoreOf = (t: "A" | "B") =>
-    confirmed.filter((p) => p.team === t).reduce((s, p) => s + playerScore(ctx.members[p.uid]?.rating ?? 3, ctx.mvps[p.uid] ?? 0), 0);
+    confirmed
+      .filter((p) => p.team === t)
+      .reduce(
+        (s, p) =>
+          s + (p.guestOf ? playerScore(p.rating ?? GUEST_RATING, 0) : playerScore(ctx.members[p.uid]?.rating ?? 3, ctx.mvps[p.uid] ?? 0)),
+        0,
+      );
   // Cuota exacta (dos decimales): el total entre los jugadores del formato completo (8v8 → 16)
   const perHead = m.priceTotal ? m.priceTotal / cap : null;
   // Si todavía no se llena, cuánto saldría entre los confirmados de hoy
@@ -72,10 +110,10 @@ export function MatchView({ id }: { id: string }) {
   const isKeeper = (p: (typeof confirmed)[number]) => p.team !== null && p.slot !== null && slotsOf[p.slot]?.role === "GK";
   const keepers = confirmed.filter(isKeeper).slice(0, 2);
   const lineup: (string | null)[] = Array.from({ length: cap }, () => null);
-  keepers.forEach((p, i) => (lineup[cap - 1 - i] = p.name));
+  keepers.forEach((p, i) => (lineup[cap - 1 - i] = label(p.uid)));
   for (const p of confirmed.filter((p) => !keepers.includes(p))) {
     const free = lineup.indexOf(null);
-    if (free >= 0) lineup[free] = p.name;
+    if (free >= 0) lineup[free] = label(p.uid);
   }
   // El clásico mensaje de lista de WhatsApp, pero generado por la app y con link para confirmar
   const waText = [
@@ -84,7 +122,7 @@ export function MatchView({ id }: { id: string }) {
     `📍 ${m.location}`,
     "",
     ...lineup.map((name, i) => `${i + 1}. ${i >= cap - 2 ? "🧤 " : ""}${name ?? ""}`),
-    waitlist.length ? `\n⏳ En espera: ${waitlist.map((p) => firstName(p.name)).join(", ")}` : "",
+    waitlist.length ? `\n⏳ En espera: ${waitlist.map((p) => label(p.uid, true)).join(", ")}` : "",
     "",
     confirmed.length < cap ? `Faltan ${cap - confirmed.length}. Confirma con un toque 👇` : "¡Completo! Lista de espera 👇",
   ].join("\n");
@@ -180,19 +218,33 @@ export function MatchView({ id }: { id: string }) {
         format={m.format}
         players={players}
         meId={uid}
-        canPick={m.teamMode === "free" && me?.status === "in" && state === "upcoming"}
-        onPick={(team, slot) => act.run(() => takeSlot(user!, m.id, team, slot))}
+        canPick={freePick && !!moverId}
+        onPick={(team, slot) => moverId && act.run(() => takeSlot(user!, m.id, team, slot, moverId))}
         mvpId={mvpId}
         photoOf={photoOf}
         balance={isMember ? { a: scoreOf("A"), b: scoreOf("B") } : null}
+        hostOf={hostOf}
+        mineIds={myGuests.map((g) => g.uid)}
       />
+      {freePick && movable.length > 1 && (
+        <div className="mover" role="group" aria-label="A quién mover">
+          <span className="muted small">Mover a:</span>
+          {movable.map((id) => (
+            <button key={id} type="button" aria-pressed={id === moverId} onClick={() => setMover(id)}>
+              {id === uid ? "Yo" : firstName(nameOf(id))}
+            </button>
+          ))}
+        </div>
+      )}
       {state === "upcoming" && (
         <p className="muted small" style={{ marginTop: 0 }}>
           {m.teamMode === "balanced"
             ? "Equipos automáticos: la app los reequilibra con cada confirmación según nivel, MVPs y posición."
-            : me?.status === "in"
-              ? "Elige tu puesto: toca un lugar vacío en la cancha para moverte."
-              : "Cada jugador elige su puesto en la cancha."}
+            : moverId && moverId !== uid
+              ? `Toca un lugar vacío en la cancha para mover a ${firstName(nameOf(moverId))}.`
+              : moverId
+                ? "Elige tu puesto: toca un lugar vacío en la cancha para moverte."
+                : "Cada jugador elige su puesto en la cancha."}
         </p>
       )}
 
@@ -264,7 +316,7 @@ export function MatchView({ id }: { id: string }) {
         perHead={perHead}
         // Botón de cobro: solo para quien reservó/pagó la cancha (o el organizador en pichangas antiguas)
         canCollect={!!uid && (m.fieldPaidBy ? m.fieldPaidBy === uid : canManage) && !!m.priceTotal && state !== "finished"}
-        roster={confirmed.map((p) => ({ name: nameOf(p.uid), paid: p.paid }))}
+        roster={confirmed.map((p) => ({ name: label(p.uid), paid: p.paid }))}
         url={url}
       />
 
@@ -282,6 +334,7 @@ export function MatchView({ id }: { id: string }) {
               <Avatar name={nameOf(p.uid)} src={photoOf(p.uid)} size={36} />
               <span className="grow pname-row">
                 {nameOf(p.uid)}
+                {p.guestOf && <span className="tag-guest" title="Juega solo esta pichanga">INV · de {firstName(hostOf(p.uid) ?? "")}</span>}
                 {p.team && (
                   <span className="muted small" style={{ fontWeight: 500 }}>
                     {" "}· {TEAM_NAMES[p.team]}
@@ -289,12 +342,12 @@ export function MatchView({ id }: { id: string }) {
                 )}
               </span>
               {m.priceTotal ? (
-                canManage || p.uid === uid ? (
+                canManage || controls(m, uid, p.uid) ? (
                   <button
                     className={`btn btn-sm ${p.paid ? "" : "btn-ghost"}`}
                     onClick={() =>
-                      // Un jugador que no es admin confirma antes de marcarse como pagado
-                      !canManage && !p.paid ? setConfirmPaid(true) : act.run(() => togglePaid(m.id, p.uid, !p.paid))
+                      // Un jugador que no es admin confirma antes de marcarse como pagado (él o su invitado)
+                      !canManage && !p.paid ? setConfirmPaid(p.uid) : act.run(() => togglePaid(m.id, p.uid, !p.paid))
                     }
                   >
                     {p.paid ? "✓ Pagó" : "Marcar pago"}
@@ -326,6 +379,7 @@ export function MatchView({ id }: { id: string }) {
               <span key={p.uid} className="chip">
                 <Avatar name={nameOf(p.uid)} src={photoOf(p.uid)} size={28} />
                 {i + 1}. {nameOf(p.uid)}
+                {p.guestOf && <span className="tag-guest">INV · de {firstName(hostOf(p.uid) ?? "")}</span>}
                 {canRemove(p.uid) && (
                   <button className="chip-x" aria-label={`Sacar a ${nameOf(p.uid)} de la espera`} onClick={() => setRemoving(p.uid)}>
                     ✕
@@ -393,19 +447,38 @@ export function MatchView({ id }: { id: string }) {
       {act.error && <p className="error">{act.error}</p>}
 
       <ConfirmPaidModal
-        open={confirmPaid}
+        open={!!confirmPaid}
         amount={perHead}
         yape={m.yape}
-        onCancel={() => setConfirmPaid(false)}
+        guestName={confirmPaid && confirmPaid !== uid ? firstName(nameOf(confirmPaid)) : null}
+        onCancel={() => setConfirmPaid(null)}
         onConfirm={() => {
-          setConfirmPaid(false);
-          if (uid) act.run(() => togglePaid(m.id, uid, true));
+          const target = confirmPaid;
+          setConfirmPaid(null);
+          if (target && controls(m, uid, target)) act.run(() => togglePaid(m.id, target, true));
         }}
       />
+
+      {guestForm && user && (
+        <GuestModal
+          full={confirmed.length >= cap}
+          onCancel={() => setGuestForm(false)}
+          onSave={(input) =>
+            act.run(async () => {
+              await addGuest(user, m.id, input, ctx);
+              setGuestForm(false);
+              void notify(user, "roster", m.id);
+            })
+          }
+          busy={act.busy}
+          error={act.error}
+        />
+      )}
 
       {removing && m.players?.[removing] && (
         <RemovePlayerModal
           name={nameOf(removing)}
+          host={m.players[removing].guestOf === uid ? "me" : hostOf(removing)}
           inWaitlist={m.players[removing].status === "waitlist"}
           paid={!!m.priceTotal && m.players[removing].paid}
           amount={perHead}
@@ -416,7 +489,8 @@ export function MatchView({ id }: { id: string }) {
             setRemoving(null);
             if (user)
               act.run(async () => {
-                await removePlayer(user, m.id, target, ctx);
+                if (m.players?.[target]?.guestOf === user.uid) await dropGuest(user, m.id, target, ctx);
+                else await removePlayer(user, m.id, target, ctx);
                 void notify(user, "roster", m.id);
               });
           }}
@@ -459,6 +533,22 @@ export function MatchView({ id }: { id: string }) {
                   }>
                   {me ? "Me bajo" : "No voy"}
                 </button>
+              )}
+            </div>
+          )}
+          {user && isMember && (
+            <div className="row" style={{ marginTop: 8, alignItems: "center" }}>
+              <button
+                className="btn btn-sm btn-ghost"
+                disabled={!ready || act.busy || myGuests.length >= MAX_GUESTS}
+                onClick={() => setGuestForm(true)}
+              >
+                ＋ Llevo un invitado
+              </button>
+              {myGuests.length > 0 && (
+                <span className="muted small grow">
+                  Tus invitados: {myGuests.map((g) => `${firstName(g.name)}${g.status === "waitlist" ? " (en espera)" : ""}`).join(", ")}
+                </span>
               )}
             </div>
           )}
@@ -651,6 +741,7 @@ function EditDetails({ m, onDone }: { m: Match; onDone: (changed: boolean) => vo
 /** Confirmación antes de bajar a alguien (solo organizador/admin). */
 function RemovePlayerModal({
   name,
+  host,
   inWaitlist,
   paid,
   amount,
@@ -659,6 +750,8 @@ function RemovePlayerModal({
   onConfirm,
 }: {
   name: string;
+  /** Invitado: "me" si es mío; si no, el nombre de quien lo trajo */
+  host?: string | null;
   inWaitlist: boolean;
   paid: boolean;
   amount: number | null;
@@ -680,11 +773,17 @@ function RemovePlayerModal({
             {nextUp ? <>Entra <b>{firstName(nextUp)}</b> desde la lista de espera.</> : <>Queda un cupo libre.</>}
           </>
         )}{" "}
-        Le llegará un aviso a {first} y al resto del grupo.
+        {host === "me" ? (
+          <>Le llegará un aviso al resto del grupo.</>
+        ) : host ? (
+          <>Es invitado de {firstName(host)}: le llegará un aviso a {firstName(host)} y al resto del grupo.</>
+        ) : (
+          <>Le llegará un aviso a {first} y al resto del grupo.</>
+        )}
       </p>
       {paid && (
         <p className="warn-box" style={{ marginTop: 12, marginBottom: 0 }}>
-          ⚠️ {first} ya pagó su cuota{amount ? <> ({soles(amount)})</> : null}. Acuérdate de devolvérsela o de cuadrarla con quien entre.
+          ⚠️ {first} ya {host === "me" ? "tiene su cuota pagada" : "pagó su cuota"}{amount ? <> ({soles(amount)})</> : null}. Acuérdate de devolvérsela o de cuadrarla con quien entre.
         </p>
       )}
       <div className="row" style={{ marginTop: 18, justifyContent: "flex-end" }}>
@@ -695,6 +794,73 @@ function RemovePlayerModal({
           Sí, no irá
         </button>
       </div>
+    </Modal>
+  );
+}
+
+const GUEST_POSITIONS: { key: Position; abbr: string }[] = [
+  { key: "GK", abbr: "ARQ" },
+  { key: "DEF", abbr: "DEF" },
+  { key: "MID", abbr: "MED" },
+  { key: "FWD", abbr: "DEL" },
+  { key: "ANY", abbr: "Todo" },
+];
+
+/** «Llevo un invitado»: nombre y posición. Juega con nivel 3 y solo existe en esta pichanga. */
+function GuestModal({
+  full,
+  busy,
+  error,
+  onCancel,
+  onSave,
+}: {
+  full: boolean;
+  busy: boolean;
+  error: string | null;
+  onCancel: () => void;
+  onSave: (input: { name: string; position: Position }) => void;
+}) {
+  const [position, setPosition] = useState<Position>("ANY");
+  return (
+    <Modal open onClose={onCancel} label="Llevo un invitado">
+      <form
+        className="form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSave({ name: String(new FormData(e.currentTarget).get("name") ?? ""), position });
+        }}
+      >
+        <div className="kicker">Invitado</div>
+        <h3 style={{ fontSize: 28, margin: "6px 0 4px" }}>¿A quién traes?</h3>
+        <label>
+          Nombre
+          <input name="name" required minLength={2} maxLength={20} placeholder="Ej. Pepe (primo de Lucho)" autoFocus />
+        </label>
+        <div>
+          <div className="muted small" style={{ marginBottom: 6 }}>Posición: {ROLE_LABEL[position]}</div>
+          <div className="seg seg-5">
+            {GUEST_POSITIONS.map((p) => (
+              <label key={p.key}>
+                <input type="radio" name="guest-pos" checked={position === p.key} onChange={() => setPosition(p.key)} />
+                <span>{p.abbr}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+        <p className="muted small" style={{ margin: 0 }}>
+          Juega solo esta pichanga, con nivel 3 para armar equipos. Tú lo mueves en la cancha, marcas su pago y lo bajas si no viene.
+          No hace falta que tú vayas. {full ? <b>Ya está completo: entra a la lista de espera.</b> : null}
+        </p>
+        <div className="row" style={{ justifyContent: "flex-end" }}>
+          <button type="button" className="btn btn-ghost" onClick={onCancel}>
+            Cancelar
+          </button>
+          <button className="btn btn-primary" disabled={busy}>
+            {busy ? "…" : full ? "Anotarlo en espera" : "Anotarlo"}
+          </button>
+        </div>
+        {error && <p className="error">{error}</p>}
+      </form>
     </Modal>
   );
 }

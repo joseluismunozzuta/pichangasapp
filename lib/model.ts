@@ -50,6 +50,11 @@ export type Player = {
   photo?: string | null;
   at: number; // ms, orden de llegada
   removedBy?: string; // uid del organizador que lo bajó (si no se bajó él mismo)
+  /** Invitado: uid del miembro que lo trajo (los invitados solo existen en esta pichanga) */
+  guestOf?: string;
+  /** Solo invitados: posición que marcó quien lo trajo y nivel (siempre 3) */
+  position?: Position;
+  rating?: number;
 };
 
 export type Match = {
@@ -81,6 +86,23 @@ export type Match = {
 };
 
 export type PlayerRow = Player & { uid: string };
+
+/** Cuántos invitados puede tener anotados (confirmados o en espera) un mismo miembro. */
+export const MAX_GUESTS = 2;
+export const GUEST_RATING = 3;
+
+export const isGuest = (p: Pick<Player, "guestOf"> | undefined | null): boolean => !!p?.guestOf;
+
+/** Invitados activos (no bajados) que trajo un miembro. */
+export function guestsOf(m: Match, hostUid: string): PlayerRow[] {
+  return playersOf(m).filter((p) => p.guestOf === hostUid && p.status !== "out");
+}
+
+/** ¿Este usuario puede manejar a este jugador como si fuera él? (él mismo o su invitado) */
+export function controls(m: Match, uid: string | null, playerId: string) {
+  if (!uid) return false;
+  return playerId === uid || m.players?.[playerId]?.guestOf === uid;
+}
 
 export function playersOf(m: Match): PlayerRow[] {
   return Object.entries(m.players ?? {})

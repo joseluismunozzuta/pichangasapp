@@ -22,7 +22,7 @@ import type { User } from "firebase/auth";
 import { getDownloadURL, ref as storageRef, uploadBytes } from "firebase/storage";
 import { db, storage } from "./firebase";
 import type { Match, Member, Player, Position, Profile } from "./model";
-import { matchState, playerScore } from "./model";
+import { GUEST_RATING, MAX_GUESTS, matchState, playerScore } from "./model";
 import { balanceTeams, firstFreeSlot, placeInSlots } from "./teams";
 import { formationSlots, FORMATS } from "./formations";
 import { localInputToIso } from "./time";
@@ -259,15 +259,21 @@ export async function createMatch(
 
 type Players = Record<string, Player>;
 
+/** Nivel, posición y MVPs para armar equipos. Los invitados traen su posición y nivel 3 fijo. */
+function traitsOf(players: Players, uid: string, ctx: TeamCtx) {
+  const p = players[uid];
+  if (p?.guestOf) return { rating: p.rating ?? GUEST_RATING, position: p.position ?? "ANY", mvps: 0 };
+  return { rating: ctx.members[uid]?.rating ?? 3, position: ctx.members[uid]?.position ?? "ANY", mvps: ctx.mvps[uid] ?? 0 };
+}
+
 /** Reparte a todos los confirmados en equipos parejos (modo "la app equilibra"). */
 function rebalance(players: Players, format: number, ctx: TeamCtx) {
   const ins = Object.entries(players).filter(([, p]) => p.status === "in");
   const assignments = balanceTeams(
-    ins.map(([uid]) => ({
-      userId: uid,
-      score: playerScore(ctx.members[uid]?.rating ?? 3, ctx.mvps[uid] ?? 0),
-      position: ctx.members[uid]?.position ?? "ANY",
-    })),
+    ins.map(([uid]) => {
+      const t = traitsOf(players, uid, ctx);
+      return { userId: uid, score: playerScore(t.rating, t.mvps), position: t.position };
+    }),
     format,
   );
   for (const a of assignments) {
@@ -282,7 +288,7 @@ function autoPlace(players: Players, uid: string, format: number, ctx: TeamCtx) 
   const countB = others.filter(([, p]) => p.team === "B").length;
   const team = countA <= countB ? "A" : "B";
   const taken = others.filter(([, p]) => p.team === team && p.slot !== null).map(([, p]) => p.slot as number);
-  const slot = firstFreeSlot(format, taken, ctx.members[uid]?.position ?? "ANY");
+  const slot = firstFreeSlot(format, taken, traitsOf(players, uid, ctx).position);
   players[uid] = { ...players[uid], team, slot };
 }
 
@@ -348,18 +354,73 @@ export async function removePlayer(by: User, matchId: string, uid: string, ctx: 
   });
 }
 
-/** Modo libre: el jugador toma un puesto vacío de la cancha. */
-export async function takeSlot(u: User, matchId: string, team: "A" | "B", slot: number) {
+/** Modo libre: el jugador (o su invitado, si lo mueve quien lo trajo) toma un puesto vacío de la cancha. */
+export async function takeSlot(u: User, matchId: string, team: "A" | "B", slot: number, who: string = u.uid) {
   const ref = doc(db, "matches", matchId);
   await runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
     const m = snap.data() as Match;
     if (m.teamMode !== "free" || slot < 0 || slot >= formationSlots(m.format).length) return;
-    const me = m.players?.[u.uid];
-    if (me?.status !== "in") return;
+    const p = m.players?.[who];
+    if (p?.status !== "in") return;
+    if (who !== u.uid && p.guestOf !== u.uid) throw new Error("Solo quien trajo al invitado puede moverlo.");
     const occupied = Object.values(m.players).some((p) => p.status === "in" && p.team === team && p.slot === slot);
     if (occupied) return;
-    tx.update(ref, { [`players.${u.uid}.team`]: team, [`players.${u.uid}.slot`]: slot });
+    tx.update(ref, { [`players.${who}.team`]: team, [`players.${who}.slot`]: slot });
+  });
+}
+
+// ───────────────────────── Invitados ─────────────────────────
+
+const GUEST_POSITIONS: Position[] = ["GK", "DEF", "MID", "FWD", "ANY"];
+
+/**
+ * «Llevo un invitado»: anota a alguien que no es del grupo y solo existe en esta pichanga.
+ * Ocupa un cupo como cualquiera (si está lleno, va a la lista de espera por orden de llegada),
+ * juega con nivel 3 y la posición que marcó quien lo trae. No hace falta que el miembro vaya.
+ */
+export async function addGuest(u: User, matchId: string, input: { name: string; position: Position }, ctx: TeamCtx) {
+  const name = input.name.trim().replace(/\s+/g, " ");
+  if (name.length < 2) throw new Error("Ponle un nombre a tu invitado.");
+  if (name.length > 20) throw new Error("El nombre puede tener hasta 20 letras.");
+  const position = GUEST_POSITIONS.includes(input.position) ? input.position : "ANY";
+  const ref = doc(db, "matches", matchId);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error("Pichanga no encontrada");
+    const m = { id: snap.id, ...snap.data() } as Match;
+    if (matchState(m) !== "upcoming") throw new Error("La pichanga ya empezó.");
+    const players: Players = { ...(m.players ?? {}) };
+    const mine = Object.values(players).filter((p) => p.guestOf === u.uid && p.status !== "out");
+    if (mine.length >= MAX_GUESTS) throw new Error(`Puedes llevar hasta ${MAX_GUESTS} invitados por pichanga.`);
+    if (mine.some((p) => p.name.toLowerCase() === name.toLowerCase())) throw new Error(`${name} ya está anotado.`);
+    const confirmed = Object.values(players).filter((p) => p.status === "in").length;
+    const status = confirmed >= m.format * 2 ? "waitlist" : "in";
+    const id = `g_${u.uid}_${Date.now().toString(36)}`;
+    players[id] = { name, photo: null, status, team: null, slot: null, paid: false, at: Date.now(), guestOf: u.uid, position, rating: GUEST_RATING };
+    if (status === "in") {
+      if (m.teamMode === "balanced") rebalance(players, m.format, ctx);
+      else autoPlace(players, id, m.format, ctx);
+    }
+    tx.update(ref, { players });
+  });
+}
+
+/** Quien trajo al invitado lo baja (sale de la lista y entra el primero en espera). */
+export async function dropGuest(u: User, matchId: string, guestId: string, ctx: TeamCtx) {
+  const ref = doc(db, "matches", matchId);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error("Pichanga no encontrada");
+    const m = { id: snap.id, ...snap.data() } as Match;
+    if (matchState(m) === "finished") throw new Error("La pichanga ya terminó.");
+    const players: Players = { ...(m.players ?? {}) };
+    const prev = players[guestId];
+    if (!prev || prev.status === "out") return;
+    if (prev.guestOf !== u.uid) throw new Error("Solo quien lo trajo puede bajar a su invitado.");
+    players[guestId] = { ...prev, status: "out", team: null, slot: null, at: Date.now() };
+    if (prev.status === "in") fillFreedSpot(players, m, ctx);
+    tx.update(ref, { players });
   });
 }
 
@@ -467,7 +528,7 @@ export async function changeFormat(matchId: string, format: number, ctx: TeamCtx
           teams[t].map(([uid, p]) => ({
             userId: uid,
             score: 0,
-            position: p.team === t && p.slot !== null ? (oldSlots[p.slot]?.role ?? "ANY") : (ctx.members[uid]?.position ?? "ANY"),
+            position: p.team === t && p.slot !== null ? (oldSlots[p.slot]?.role ?? "ANY") : traitsOf(players, uid, ctx).position,
           })),
           t,
           format,

@@ -3,7 +3,7 @@ import { FieldValue, getFirestore, type Firestore } from "firebase-admin/firesto
 import type { App } from "firebase-admin/app";
 import { adminApp } from "./admin";
 import { claim, sendToUsers } from "./push";
-import { firstName, plural, teamName, uidsWith, url, when, yapeLine, type ServerMatch } from "./match";
+import { firstName, plural, teamName, uidsWith, url, when, withoutGuests, yapeLine, type ServerMatch } from "./match";
 
 /**
  * created  → pichanga creada (avisa al grupo)
@@ -169,12 +169,25 @@ async function rosterChanged(app: App, callerUid: string, isManager: boolean, ma
   const { m, prev, now } = diff;
   if (m.startsAt.toMillis() <= Date.now()) return { status: 200, sent: 0, reason: "ya empezó" };
 
+  // Nombres de quienes trajeron invitados y no están anotados (pueden traer invitado sin ir)
+  const memberNames: Record<string, string> = {};
+  for (const host of new Set(Object.values(m.players ?? {}).map((p) => p.guestOf).filter((h): h is string => !!h && !m.players[h]))) {
+    const member = (await db.doc(`groups/${m.groupId}/members/${host}`).get()).data() as { name?: string } | undefined;
+    if (member?.name) memberNames[host] = member.name;
+  }
+
   const cap = m.format * 2;
   const confirmed = uidsWith(m, "in");
   const missing = cap - confirmed.length;
   const prevMissing = cap - Object.values(prev).filter((st) => st === "in").length;
-  const nameOf = (u: string) => firstName(m.players[u]?.name ?? "Alguien");
-  const notMe = (uids: string[]) => uids.filter((u) => u !== callerUid);
+  // Invitados: «Pepe (invitado de Lucho)»; no reciben avisos (no tienen cuenta), los recibe quien los trajo
+  const hostOf = (u: string) => m.players[u]?.guestOf;
+  const nameOf = (u: string) => {
+    const name = firstName(m.players[u]?.name ?? "Alguien");
+    const host = hostOf(u);
+    return host ? `${name} (invitado de ${firstName(m.players[host]?.name ?? memberNames[host] ?? "un amigo")})` : name;
+  };
+  const notMe = (uids: string[]) => withoutGuests(m, uids).filter((u) => u !== callerUid);
   const silent = memberIds.filter((u) => !m.players?.[u]);
   const faltan = missing > 0 ? `Falta${missing === 1 ? "" : "n"} ${missing}.` : "¡Completo!";
 
@@ -194,6 +207,16 @@ async function rosterChanged(app: App, callerUid: string, isManager: boolean, ma
   }
 
   for (const u of promoted) {
+    const host = hostOf(u);
+    if (host) {
+      sent += await sendToUsers(app, [host], {
+        title: `🎉 Se liberó un cupo: ¡${firstName(m.players[u]?.name ?? "tu invitado")} ya está dentro!`,
+        body: `${m.title} · ${when(m)} en ${m.location}. Avísale a tu invitado; si al final no viene, bájalo para que entre otro.`,
+        url: url(m),
+        tag: `promoted-${m.id}`,
+      });
+      continue;
+    }
     sent += await sendToUsers(app, [u], {
       title: "🎉 Se liberó un cupo: ¡ya estás dentro!",
       body: `${m.title} · ${when(m)} en ${m.location}. Si al final no puedes, bájate para que entre otro.`,
@@ -205,10 +228,16 @@ async function rosterChanged(app: App, callerUid: string, isManager: boolean, ma
   for (const u of left) {
     // ¿Lo bajó el organizador? (solo cuenta si quien avisa es organizador/admin y es quien lo bajó)
     const removed = isManager && m.players[u]?.removedBy === callerUid && u !== callerUid;
-    if (removed && (await claim(db, m.id, `removed_${u}_${m.players[u]?.at ?? 0}`))) {
-      sent += await sendToUsers(app, [u], {
-        title: "🚫 Te bajaron de la pichanga",
-        body: `${await managerName(db, m, callerUid)} te sacó de ${m.title} · ${when(m)}. Si es un error, háblale.`,
+    const host = hostOf(u);
+    // Si bajaron a un invitado, el aviso le llega a quien lo trajo (salvo que él mismo lo haya bajado)
+    if (removed && host === callerUid) {
+      // nada: lo bajó quien lo trajo
+    } else if (removed && (await claim(db, m.id, `removed_${u}_${m.players[u]?.at ?? 0}`))) {
+      sent += await sendToUsers(app, [host ?? u], {
+        title: host ? `🚫 Bajaron a tu invitado ${firstName(m.players[u]?.name ?? "")}` : "🚫 Te bajaron de la pichanga",
+        body: host
+          ? `${await managerName(db, m, callerUid)} lo sacó de ${m.title} · ${when(m)}. Si es un error, háblale.`
+          : `${await managerName(db, m, callerUid)} te sacó de ${m.title} · ${when(m)}. Si es un error, háblale.`,
         url: url(m),
         tag: `removed-${m.id}`,
       });
@@ -228,7 +257,7 @@ async function rosterChanged(app: App, callerUid: string, isManager: boolean, ma
   // Quedan 1 o 2 cupos: avisar a los que aún no respondieron (una vez por cantidad)
   if ((missing === 1 || missing === 2) && missing !== prevMissing && !uidsWith(m, "waitlist").length) {
     if (await claim(db, m.id, `spots${missing}`)) {
-      sent += await sendToUsers(app, silent, {
+      sent += await sendToUsers(app, withoutGuests(m, silent), {
         title: missing === 1 ? "🔥 Queda 1 cupo" : "🔥 Quedan 2 cupos",
         body: `${m.title} · ${when(m)} en ${m.location}. Van ${confirmed.length}/${cap}, ¿te apuntas?`,
         url: url(m),
