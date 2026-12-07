@@ -140,7 +140,35 @@ export function AppNudges() {
 
   if (!user || !profile?.nickname || path === "/bienvenida" || path === "/login") return modal;
 
-  const showPush = (perm === "default" || perm === "install") && !hidden.push && !dismissed("nudge-push");
+  // Pendientes en este dispositivo: notificaciones y/o instalar (en compu no insistimos con instalar)
+  const pushPending = perm === "default" || perm === "install";
+  const installPending =
+    installState === "prompt" || installState === "ios" || (installState === "manual" && /Android/i.test(navigator.userAgent));
+  const ready = perm !== null && installState !== null;
+  if (ready && !welcomeSeen() && (pushPending || installPending) && !hidden.welcome) {
+    return (
+      <>
+        <WelcomeSetup
+          name={profile.nickname}
+          perm={perm}
+          installPending={installPending}
+          busy={act.busy}
+          error={act.error}
+          onPush={() =>
+            act.run(async () => {
+              await enablePush(user);
+              setPerm("granted");
+            })
+          }
+          onInstall={install}
+          onClose={() => (markWelcomeSeen(), setHidden((h) => ({ ...h, welcome: true })))}
+        />
+        {modal}
+      </>
+    );
+  }
+
+  const showPush = pushPending && !hidden.push && !dismissed("nudge-push");
   const showInstall =
     !showPush && (installState === "prompt" || installState === "ios") && !hidden.install && !dismissed("nudge-install");
 
@@ -202,6 +230,109 @@ export function AppNudges() {
       )}
       {modal}
     </>
+  );
+}
+
+// ───────── Bienvenida a pantalla completa (una sola vez por dispositivo) ─────────
+// En iPhone la app instalada tiene su propio almacenamiento: al abrirla desde el ícono la bienvenida
+// vuelve a salir, y justo ahí ya se pueden activar las notificaciones.
+const WELCOME_KEY = "welcome-setup-v1";
+function welcomeSeen() {
+  try {
+    return !!localStorage.getItem(WELCOME_KEY);
+  } catch {
+    return true;
+  }
+}
+function markWelcomeSeen() {
+  try {
+    localStorage.setItem(WELCOME_KEY, String(Date.now()));
+  } catch {}
+}
+
+function WelcomeSetup({
+  name,
+  perm,
+  installPending,
+  busy,
+  error,
+  onPush,
+  onInstall,
+  onClose,
+}: {
+  name: string;
+  perm: ReturnType<typeof usePushState>[0];
+  installPending: boolean;
+  busy: boolean;
+  error: string | null;
+  onPush: () => void;
+  onInstall: () => void;
+  onClose: () => void;
+}) {
+  const pushDone = perm === "granted";
+  // En iPhone las notificaciones solo funcionan con la app instalada: primero instalar
+  const iosFirst = perm === "install";
+  const allDone = (pushDone || perm === "denied" || perm === "unsupported") && !installPending;
+  useEffect(() => {
+    document.body.style.overflow = "hidden";
+    return () => void (document.body.style.overflow = "");
+  }, []);
+  return (
+    <div className="welcome" role="dialog" aria-modal="true" aria-label="Configura Pichangas en tu celular">
+      <div className="welcome-inner">
+        <img src="/icons/icon-192.png" alt="" width={72} height={72} style={{ borderRadius: 18 }} />
+        <div className="welcome-title display">¡Hola, {name}! 👋</div>
+        <p className="welcome-lead">
+          Para que no te pierdas ninguna pichanga, te recomendamos{" "}
+          {installPending && (perm === "default" || perm === "install") ? "estas dos cosas" : "esto"}. Toma un minuto y lo haces una sola vez.
+        </p>
+
+        {installPending && (
+          <div className="welcome-step">
+            <div className="welcome-num">1</div>
+            <div className="grow">
+              <b>Instala la app en tu celular</b>
+              <p>Queda con su ícono en tu pantalla de inicio, como WhatsApp. La abres con un toque, sin buscar el link.</p>
+              <button className="btn btn-primary btn-block" onClick={onInstall}>
+                📲 Instalar la app
+              </button>
+            </div>
+          </div>
+        )}
+
+        {perm !== "unsupported" && perm !== "denied" && (
+          <div className={`welcome-step ${pushDone ? "done" : ""}`}>
+            <div className="welcome-num">{pushDone ? "✓" : installPending ? "2" : "1"}</div>
+            <div className="grow">
+              <b>Activa las notificaciones</b>
+              <ul>
+                <li>Cuando se arma una nueva pichanga</li>
+                <li>Cuando falta uno y se abre un cupo</li>
+                <li>Recordatorio antes de jugar y para pagar la cuota</li>
+                <li>Para votar por el MVP al terminar</li>
+              </ul>
+              {pushDone ? (
+                <span className="pill pill-in">Activadas 🎉</span>
+              ) : iosFirst ? (
+                <p className="muted small">
+                  En iPhone primero instala la app (paso 1). Luego ábrela desde el ícono nuevo y aquí mismo te pediremos activarlas.
+                </p>
+              ) : (
+                <button className="btn btn-primary btn-block" disabled={busy} onClick={onPush}>
+                  {busy ? "…" : "🔔 Activar notificaciones"}
+                </button>
+              )}
+              {error && <div className="error small">{error}</div>}
+            </div>
+          </div>
+        )}
+
+        <button className={`btn btn-block ${allDone ? "btn-primary" : "btn-ghost"}`} style={{ marginTop: 8 }} onClick={onClose}>
+          {allDone ? "¡Listo, vamos a la cancha!" : "Ahora no"}
+        </button>
+        {!allDone && <p className="muted small center" style={{ marginTop: 6 }}>Puedes hacerlo luego desde tu perfil.</p>}
+      </div>
+    </div>
   );
 }
 

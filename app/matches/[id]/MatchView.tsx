@@ -164,6 +164,7 @@ export function MatchView({ id }: { id: string }) {
     confirmed.length < cap ? `Faltan ${cap - confirmed.length}. Confirma con un toque 👇` : "¡Completo! Lista de espera 👇",
   ].join("\n");
 
+  const over = state === "finished";
   const ready = !isMember || (!members.loading && !groupMatches.loading);
 
   // Al terminar: solo los que jugaron ven el aviso para invitar al grupo a votar al MVP
@@ -227,7 +228,7 @@ export function MatchView({ id }: { id: string }) {
             <div className="k">Cuota</div>
             <div className="v">
               {soles(perHead)} c/u <span className="muted small">({soles(m.priceTotal!)} ÷ {cap})</span>
-              {perHeadNow && (
+              {perHeadNow && !over && (
                 <div className="muted small">
                   Si solo vamos los {confirmed.length} de hoy: {soles(perHeadNow)}
                 </div>
@@ -263,6 +264,8 @@ export function MatchView({ id }: { id: string }) {
         </div>
       )}
 
+      {/* Terminada: ya no se confirma; quedan el MVP, la alineación con la que se jugó y los pagos */}
+      {!over && (
       <div className="card" style={{ marginTop: 16 }}>
         <div className="row between">
           <span>
@@ -279,7 +282,9 @@ export function MatchView({ id }: { id: string }) {
           <SlotsBar filled={confirmed.length} total={cap} />
         </div>
       </div>
+      )}
 
+      {over && <h2>Así jugamos</h2>}
       <Pitch
         format={m.format}
         players={players}
@@ -420,7 +425,7 @@ export function MatchView({ id }: { id: string }) {
         canManage={canManage}
         perHead={perHead}
         // Botón de cobro: solo para quien reservó/pagó la cancha (o el organizador en pichangas antiguas)
-        canCollect={!!uid && (m.fieldPaidBy ? m.fieldPaidBy === uid : canManage) && !!m.priceTotal && state !== "finished"}
+        canCollect={!!uid && (m.fieldPaidBy ? m.fieldPaidBy === uid : canManage) && !!m.priceTotal && (!over || confirmed.some((p) => !p.paid))}
         roster={confirmed.map((p) => ({ name: label(p.uid), paid: p.paid }))}
         url={url}
       />
@@ -429,7 +434,7 @@ export function MatchView({ id }: { id: string }) {
         <MvpSection m={m} state={state} uid={uid} canManage={canManage} myVote={myVote} tally={tally} nameOf={nameOf} photoOf={photoOf} mvpId={mvpId} act={act} />
       )}
 
-      <h2>Confirmados ({confirmed.length})</h2>
+      <h2>{over ? "Jugaron" : "Confirmados"} ({confirmed.length})</h2>
       <div className="card">
         {confirmed.length === 0 && <span className="muted">Nadie aún. ¡Sé el primero!</span>}
         <div className="sheet">
@@ -480,7 +485,7 @@ export function MatchView({ id }: { id: string }) {
         </div>
       </div>
 
-      {waitlist.length > 0 && (
+      {waitlist.length > 0 && !over && (
         <>
           <h2>Lista de espera ({waitlist.length})</h2>
           <div className="card bench">
@@ -521,7 +526,7 @@ export function MatchView({ id }: { id: string }) {
         </>
       )}
 
-      {out.length > 0 && (
+      {out.length > 0 && !over && (
         <>
           <h2>No van ({out.length})</h2>
           <div className="card bench">
@@ -542,13 +547,17 @@ export function MatchView({ id }: { id: string }) {
         </>
       )}
 
-      <h2>Pásalo al grupo</h2>
-      <div className="card stack">
-        <ShareButtons text={waText} url={url} />
-        <button className="btn btn-ghost" onClick={() => downloadIcs(m, url)}>Agregar a mi calendario</button>
-      </div>
+      {!over && (
+        <>
+          <h2>Pásalo al grupo</h2>
+          <div className="card stack">
+            <ShareButtons text={waText} url={url} />
+            <button className="btn btn-ghost" onClick={() => downloadIcs(m, url)}>Agregar a mi calendario</button>
+          </div>
+        </>
+      )}
 
-      {canManage && (
+      {canManage && !over && (
         <button
           className="btn btn-danger btn-sm"
           style={{ marginTop: 24 }}
