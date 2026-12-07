@@ -331,12 +331,16 @@ export function MatchView({ id }: { id: string }) {
             <div key={p.uid} className="sheet-row">
               <span className="num">{i + 1}</span>
               <Avatar name={nameOf(p.uid)} src={photoOf(p.uid)} size={36} />
-              <span className="grow pname-row">
-                {nameOf(p.uid)}
-                {p.guestOf && <span className="tag-guest" title="Juega solo esta pichanga">INV · de {firstName(hostOf(p.uid) ?? "")}</span>}
-                {p.team && (
-                  <span className="muted small" style={{ fontWeight: 500 }}>
-                    {" "}· {TEAM_NAMES[p.team]}
+              <span className="grow who">
+                <span className="who-name">{nameOf(p.uid)}</span>
+                {(p.team || p.guestOf) && (
+                  <span className="who-meta">
+                    {p.team && <span>{TEAM_NAMES[p.team]}</span>}
+                    {p.guestOf && (
+                      <span className="tag-guest" title="Juega solo esta pichanga">
+                        Invitado de {firstName(hostOf(p.uid) ?? "")}
+                      </span>
+                    )}
                   </span>
                 )}
               </span>

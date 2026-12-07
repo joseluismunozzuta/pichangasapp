@@ -180,6 +180,11 @@ label { display: grid; gap: 6px; font-size: 14px; color: var(--muted); }
 .sheet-row:last-child { border-bottom: 0; }
 .num { width: 26px; text-align: right; font-family: var(--font-display); font-weight: 800; font-size: 20px; color: var(--muted); flex: none; }
 .pname-row { font-weight: 600; }
+/* Lista: foto + bloque con nombre arriba y equipo / invitado de… abajo; botones a la derecha */
+.who { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.who-name { font-weight: 600; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); line-height: 1.2; }
+.who-meta .tag-guest { margin-left: 0; vertical-align: 0; white-space: nowrap; }
 .bench { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip { display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px 4px 4px; background: rgba(255,255,255,.05); border: 1px solid var(--line); border-radius: 999px; font-size: 14px; font-weight: 600; }
 
@@ -255,12 +260,12 @@ label { display: grid; gap: 6px; font-size: 14px; color: var(--muted); }
 }
 .player.me .disc { box-shadow: 0 0 0 3px var(--gold), 0 4px 10px rgba(0,0,0,.4); }
 .player .pname {
-  font-family: var(--font-display); font-size: clamp(13px, 3.4vw, 15px); font-weight: 700; text-transform: uppercase; letter-spacing: .02em;
+  font-family: var(--font-display); font-size: clamp(13px, 3.4vw, 15px); font-weight: 700; letter-spacing: .01em;
   color: #fff; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   background: rgba(6, 14, 29, .78); padding: 1px 7px; border-radius: 5px;
 }
 .player.empty .disc { background: rgba(255,255,255,.1); border: 2px dashed rgba(255,255,255,.55); color: rgba(255,255,255,.85); box-shadow: none; font-size: 20px; }
-.player.empty .pname { background: transparent; color: rgba(255,255,255,.8); font-weight: 600; font-size: 12px; letter-spacing: .06em; }
+.player.empty .pname { text-transform: uppercase; background: transparent; color: rgba(255,255,255,.8); font-weight: 600; font-size: 12px; letter-spacing: .06em; }
 .player button.slot-btn { all: unset; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; }
 .player button.slot-btn:hover .disc, .player button.slot-btn:focus-visible .disc { background: rgba(255,255,255,.3); border-color: #fff; border-style: solid; }
 .badge-mvp { position: absolute; top: -8px; right: -10px; width: 22px; height: 22px; border-radius: 50%; background: var(--gold); display: grid; place-items: center; font-size: 12px; box-shadow: 0 2px 4px rgba(0,0,0,.4); }
@@ -337,21 +342,15 @@ details summary { cursor: pointer; }
 .warn-box { padding: 10px 12px; border-radius: 10px; background: rgba(255, 212, 59, .1); border: 1px solid rgba(255, 212, 59, .35); font-size: 14px; }
 
 /* ───────── Invitados ───────── */
-/* Invitado: disco con borde punteado, etiqueta INV en la esquina y nombre en naranja «PEPE de BETO» */
+/* Invitado: disco con borde punteado y píldora naranja «INV | Piero» */
 .player.guest .disc { border-style: dashed; }
-.badge-guest {
-  position: absolute; top: -6px; left: -9px; padding: 2px 4px; border-radius: 4px; line-height: 1;
-  font-family: var(--font-display); font-size: 10px; font-weight: 800; letter-spacing: .05em;
-  background: #ff9f1c; color: #2b1600; box-shadow: 0 2px 4px rgba(0,0,0,.45);
+.player .pname.guest-name { display: inline-flex; align-items: center; gap: 5px; background: #ff9f1c; color: #2b1600; }
+.guest-name b, .guest-name-demo {
+  font-family: var(--font-display); font-size: .72em; font-weight: 800; letter-spacing: .05em; line-height: 1;
+  padding-right: 5px; border-right: 1px solid rgba(43, 22, 0, .35); flex: none;
 }
-.guest-name-demo .badge-guest { position: static; display: inline-block; }
-.player .pname.guest-name {
-  display: inline-flex; align-items: baseline; gap: 4px; max-width: 140%;
-  background: #ff9f1c; color: #2b1600;
-}
-.player.edge .pname.guest-name { max-width: 100%; } /* en las bandas no se sale de la cancha */
-.guest-name .gn { flex: 0 1 auto; max-width: 64%; overflow: hidden; text-overflow: ellipsis; }
-.guest-name .gh { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .78em; font-weight: 600; opacity: .8; }
+.guest-name .gn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.guest-name-demo { display: inline-block; padding: 3px 6px; border: 0; border-radius: 4px; background: #ff9f1c; color: #2b1600; font-size: 11px; }
 .player.mine .disc { box-shadow: 0 0 0 3px #ff9f1c, 0 4px 10px rgba(0,0,0,.4); }
 .tag-guest {
   display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; padding: 1px 6px; border-radius: 5px; vertical-align: 2px;

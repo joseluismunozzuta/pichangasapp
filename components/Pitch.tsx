@@ -50,16 +50,15 @@ export function Pitch({ format, players, meId, canPick, onPick, mvpId, photoOf, 
             <span className="disc">
               <Face name={p.name} src={photoOf?.(p.uid) ?? p.photo} />
               {p.uid === mvpId && <span className="badge-mvp" aria-label="MVP">★</span>}
-              {host && <span className="badge-guest">INV</span>}
             </span>
-            {/* Invitado: el nombre va en naranja con quién lo trajo, en la misma línea (no agrega altura ni se sale de la cancha) */}
+            {/* Invitado: píldora naranja «INV | Piero» (quién lo trajo se ve en la lista y al tocarlo) */}
             {host ? (
               <span className="pname guest-name" aria-label={`${p.name}, invitado de ${host}`}>
-                <span className="gn">{firstName(p.name)}</span>
-                <span className="gh">de {firstName(host)}</span>
+                <b>INV</b>
+                <span className="gn">{pitchName(p.name)}</span>
               </span>
             ) : (
-              <span className="pname">{firstName(p.name)}</span>
+              <span className="pname">{pitchName(p.name)}</span>
             )}
           </div>
         );
@@ -104,10 +103,8 @@ export function Pitch({ format, players, meId, canPick, onPick, mvpId, photoOf, 
       <TeamHead team="A" count={count("A")} format={format} formation={formation} pos="bottom" />
       {hostOf && confirmed.some((p) => hostOf(p.uid)) && (
         <p className="guest-legend muted small">
-          <span className="guest-name-demo">
-            <span className="badge-guest">INV</span>
-          </span>
-          Invitado (en naranja, con quién lo trajo): juega solo esta pichanga.
+          <span className="guest-name-demo">INV</span>
+          Invitado: juega solo esta pichanga. En la lista ves quién lo trajo.
         </p>
       )}
       {balancePct !== null && confirmed.length >= 4 && (
@@ -124,6 +121,12 @@ export function Pitch({ format, players, meId, canPick, onPick, mvpId, photoOf, 
       )}
     </div>
   );
+}
+
+/** Nombre en la cancha: solo el primero y con mayúscula inicial («PIERO tapia» → «Piero»), ocupa menos que en mayúsculas. */
+function pitchName(name: string) {
+  const first = firstName(name.trim());
+  return first.charAt(0).toLocaleUpperCase("es") + first.slice(1).toLocaleLowerCase("es");
 }
 
 function TeamHead({ team, count, format, formation, pos }: { team: "A" | "B"; count: number; format: number; formation?: string; pos: "top" | "bottom" }) {
