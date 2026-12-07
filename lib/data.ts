@@ -354,19 +354,43 @@ export async function removePlayer(by: User, matchId: string, uid: string, ctx: 
   });
 }
 
-/** Modo libre: el jugador (o su invitado, si lo mueve quien lo trajo) toma un puesto vacío de la cancha. */
+/**
+ * Mover a un jugador a un puesto de la cancha.
+ * - Cada jugador (modo libre) se mueve a sí mismo o a sus invitados, solo a un puesto vacío.
+ * - Quien creó la pichanga puede mover a cualquiera (también invitados ajenos) y en cualquier modo.
+ *   Si el puesto está ocupado, los dos intercambian lugares (así se puede ordenar aunque esté completa).
+ *   Si los equipos los armaba la app, pasan a «cada uno elige» para que el cambio no se pierda
+ *   con la siguiente confirmación.
+ */
 export async function takeSlot(u: User, matchId: string, team: "A" | "B", slot: number, who: string = u.uid) {
   const ref = doc(db, "matches", matchId);
   await runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
-    const m = snap.data() as Match;
-    if (m.teamMode !== "free" || slot < 0 || slot >= formationSlots(m.format).length) return;
+    if (!snap.exists()) throw new Error("Pichanga no encontrada");
+    const m = { id: snap.id, ...snap.data() } as Match;
+    if (matchState(m) !== "upcoming") throw new Error("La pichanga ya empezó.");
+    if (slot < 0 || slot >= formationSlots(m.format).length) return;
+    const organizer = m.createdBy === u.uid;
     const p = m.players?.[who];
     if (p?.status !== "in") return;
-    if (who !== u.uid && p.guestOf !== u.uid) throw new Error("Solo quien trajo al invitado puede moverlo.");
-    const occupied = Object.values(m.players).some((p) => p.status === "in" && p.team === team && p.slot === slot);
-    if (occupied) return;
-    tx.update(ref, { [`players.${who}.team`]: team, [`players.${who}.slot`]: slot });
+    if (!organizer) {
+      if (m.teamMode !== "free") throw new Error("Los equipos los está armando la app.");
+      if (who !== u.uid && p.guestOf !== u.uid) throw new Error("Solo el organizador puede mover a otros jugadores.");
+    }
+    if (p.team === team && p.slot === slot) return;
+    const other = Object.entries(m.players).find(([id, q]) => id !== who && q.status === "in" && q.team === team && q.slot === slot);
+    if (other && !organizer) throw new Error("Ese puesto ya está ocupado.");
+    const update: Record<string, unknown> = { [`players.${who}.team`]: team, [`players.${who}.slot`]: slot };
+    if (other) {
+      // Intercambio: el que estaba ahí pasa al lugar que deja el otro
+      update[`players.${other[0]}.team`] = p.team ?? null;
+      update[`players.${other[0]}.slot`] = p.slot ?? null;
+    }
+    if (m.teamMode !== "free") {
+      update.teamMode = "free";
+      update.undoLayout = null;
+    }
+    tx.update(ref, update);
   });
 }
 

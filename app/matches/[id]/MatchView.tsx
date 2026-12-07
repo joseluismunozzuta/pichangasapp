@@ -42,7 +42,7 @@ export function MatchView({ id }: { id: string }) {
   // Id del jugador (yo o mi invitado) que se va a marcar como pagado
   const [confirmPaid, setConfirmPaid] = useState<string | null>(null);
   const [guestForm, setGuestForm] = useState(false);
-  // Modo libre: a quién muevo al tocar un puesto vacío (yo o uno de mis invitados)
+  // A quién muevo al tocar un puesto: yo o uno de mis invitados (el organizador, a cualquiera)
   const [mover, setMover] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
@@ -83,8 +83,27 @@ export function MatchView({ id }: { id: string }) {
   };
   const myGuests = uid && isMember ? guestsOf(m, uid) : [];
   const movable = [...(uid && me?.status === "in" ? [uid] : []), ...myGuests.filter((g) => g.status === "in").map((g) => g.uid)];
-  const moverId = mover && movable.includes(mover) ? mover : (movable[0] ?? null);
   const freePick = m.teamMode === "free" && state === "upcoming";
+  // Solo quien creó la pichanga mueve a cualquiera (también invitados ajenos) y puede intercambiar
+  const isOrganizer = !!uid && m.createdBy === uid && state === "upcoming";
+  const inField = (u: string) => m.players?.[u]?.status === "in";
+  const canTap = (u: string) => inField(u) && (isOrganizer || (freePick && movable.includes(u)));
+  const selectedId = mover && canTap(mover) ? mover : null;
+  // Jugador normal: si no eligió a nadie, se mueve él. El organizador siempre elige primero a quién.
+  const moverId = selectedId ?? (isOrganizer ? null : freePick ? (movable[0] ?? null) : null);
+  const moveTo = (team: "A" | "B", slot: number) => {
+    if (!moverId) return;
+    setMover(null);
+    act.run(() => takeSlot(user!, m.id, team, slot, moverId));
+  };
+  const tapPlayer = (u: string) => {
+    if (u === selectedId) return setMover(null);
+    const target = m.players?.[u];
+    // El organizador ya eligió a alguien: tocar a otro jugador los intercambia
+    if (isOrganizer && selectedId && target?.team && target.slot !== null) return moveTo(target.team, target.slot);
+    setMover(u);
+  };
+  const otherSelected = selectedId && !movable.includes(selectedId) ? selectedId : null;
 
   const scoreOf = (t: "A" | "B") =>
     confirmed
@@ -217,29 +236,68 @@ export function MatchView({ id }: { id: string }) {
         format={m.format}
         players={players}
         meId={uid}
-        canPick={freePick && !!moverId}
-        onPick={(team, slot) => moverId && act.run(() => takeSlot(user!, m.id, team, slot, moverId))}
+        canPick={!!moverId && (freePick || isOrganizer) && !act.busy}
+        onPick={moveTo}
+        selectedId={selectedId}
+        onPlayerTap={act.busy ? undefined : tapPlayer}
+        canTap={canTap}
+        swapping={isOrganizer && !!selectedId}
         mvpId={mvpId}
         photoOf={photoOf}
         balance={isMember ? { a: scoreOf("A"), b: scoreOf("B") } : null}
         hostOf={hostOf}
         mineIds={myGuests.map((g) => g.uid)}
       />
-      {freePick && movable.length > 1 && (
+      {(isOrganizer ? movable.length > 0 || !!otherSelected : freePick && movable.length > 1) && (
         <div className="mover" role="group" aria-label="A quién mover">
           <span className="muted small">Mover a:</span>
-          {movable.map((id) => (
-            <button key={id} type="button" aria-pressed={id === moverId} onClick={() => setMover(id)}>
-              {id === uid ? "Yo" : firstName(nameOf(id))}
+          {movable.includes(uid ?? "") && (
+            <button type="button" aria-pressed={uid === moverId} onClick={() => setMover(uid === selectedId ? null : uid)}>
+              Tú
             </button>
-          ))}
+          )}
+          {/* Mis invitados aparte y en naranja: no se confunden con «Tú» */}
+          {myGuests.some((g) => movable.includes(g.uid)) && <span className="mover-sep" aria-hidden />}
+          {movable
+            .filter((id) => id !== uid)
+            .map((id) => (
+              <button
+                key={id}
+                type="button"
+                className="mover-guest"
+                aria-pressed={id === moverId}
+                aria-label={`Tu invitado ${nameOf(id)}`}
+                onClick={() => setMover(id === selectedId ? null : id)}
+              >
+                <b>INV</b>
+                {firstName(nameOf(id))}
+              </button>
+            ))}
+          {otherSelected && (
+            <button type="button" className="mover-other" aria-pressed onClick={() => setMover(null)} aria-label={`Soltar a ${nameOf(otherSelected)}`}>
+              {label(otherSelected, true)} ✕
+            </button>
+          )}
         </div>
       )}
-      {state === "upcoming" && (
+      {isOrganizer && (
+        <div className="org-hint" role="status">
+          <span className="k">Organizador</span>
+          <span>
+            {selectedId
+              ? `Moviendo a ${selectedId === uid ? "ti" : firstName(nameOf(selectedId))}: toca un lugar vacío, o a otro jugador para intercambiarlos de lugar. Tócalo de nuevo para soltarlo.`
+              : "Puedes mover a cualquiera: toca a un jugador y luego el puesto al que va. Si está ocupado, intercambian lugares."}
+            {m.teamMode === "balanced" && " Si mueves a alguien, la app deja de reequilibrar sola."}
+          </span>
+        </div>
+      )}
+      {state === "upcoming" && !isOrganizer && (
         <p className="muted small" style={{ marginTop: 0 }}>
           {m.teamMode === "balanced"
             ? "Equipos automáticos: la app los reequilibra con cada confirmación según nivel, MVPs y posición."
-            : moverId && moverId !== uid
+            : moverId && confirmed.length >= cap
+              ? "La cancha está llena: si quieres cambiar de puesto, pídeselo a quien creó la pichanga."
+              : moverId && moverId !== uid
               ? `Toca un lugar vacío en la cancha para mover a ${firstName(nameOf(moverId))}.`
               : moverId
                 ? "Elige tu puesto: toca un lugar vacío en la cancha para moverte."

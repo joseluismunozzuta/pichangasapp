@@ -267,7 +267,7 @@ label { display: grid; gap: 6px; font-size: 14px; color: var(--muted); }
 .player.empty .disc { background: rgba(255,255,255,.1); border: 2px dashed rgba(255,255,255,.55); color: rgba(255,255,255,.85); box-shadow: none; font-size: 20px; }
 .player.empty .pname { text-transform: uppercase; background: transparent; color: rgba(255,255,255,.8); font-weight: 600; font-size: 12px; letter-spacing: .06em; }
 .player button.slot-btn { all: unset; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; }
-.player button.slot-btn:hover .disc, .player button.slot-btn:focus-visible .disc { background: rgba(255,255,255,.3); border-color: #fff; border-style: solid; }
+.player.empty button.slot-btn:hover .disc, .player.empty button.slot-btn:focus-visible .disc { background: rgba(255,255,255,.3); border-color: #fff; border-style: solid; }
 .badge-mvp { position: absolute; top: -8px; right: -10px; width: 22px; height: 22px; border-radius: 50%; background: var(--gold); display: grid; place-items: center; font-size: 12px; box-shadow: 0 2px 4px rgba(0,0,0,.4); }
 
 .strength { margin-top: 10px; }
@@ -360,5 +360,21 @@ details summary { cursor: pointer; }
 .mover { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 8px; }
 .mover button { all: unset; cursor: pointer; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line-2); font-size: 13px; font-weight: 700; }
 .mover button[aria-pressed="true"] { background: var(--white); color: var(--night); border-color: var(--white); }
+/* Mis invitados en el selector: separados de «Tú» y en naranja, como en la cancha */
+.mover .mover-sep { width: 1px; align-self: stretch; background: var(--line-2); margin: 2px 2px; }
+.mover button.mover-guest { display: inline-flex; align-items: center; gap: 5px; border-color: rgba(255, 159, 28, .45); color: #ffb54d; }
+.mover button.mover-guest b { font-size: 10px; letter-spacing: .05em; padding: 1px 4px; border-radius: 3px; background: #ff9f1c; color: #2b1600; }
+.mover button.mover-guest[aria-pressed="true"] { background: #ff9f1c; color: #2b1600; border-color: #ff9f1c; }
+.mover button.mover-guest[aria-pressed="true"] b { background: #2b1600; color: #ff9f1c; }
+.mover button.mover-other[aria-pressed="true"] { background: var(--gold); color: #3a2a00; border-color: var(--gold); }
+.org-hint { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; margin: 4px 0 8px; border-radius: 10px; background: rgba(255, 212, 59, .08); border: 1px solid rgba(255, 212, 59, .3); font-size: 13px; }
+.org-hint .k { flex: none; font-size: 10px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; padding: 2px 6px; border-radius: 4px; background: var(--gold); color: #3a2a00; }
+/* Jugador elegido para mover: aro dorado que late; el resto muestra ⇄ para intercambiar */
+.player.selected { z-index: 4; }
+.player.selected .disc { box-shadow: 0 0 0 3px var(--gold), 0 0 0 7px rgba(255, 212, 59, .35), 0 4px 10px rgba(0,0,0,.4); animation: pick-pulse 1.1s ease-in-out infinite; }
+@keyframes pick-pulse { 50% { box-shadow: 0 0 0 3px var(--gold), 0 0 0 11px rgba(255, 212, 59, 0), 0 4px 10px rgba(0,0,0,.4); } }
+.badge-swap { position: absolute; top: -7px; left: -9px; width: 20px; height: 20px; border-radius: 50%; background: var(--gold); color: #3a2a00; display: grid; place-items: center; font-size: 12px; font-family: system-ui, sans-serif; box-shadow: 0 2px 4px rgba(0,0,0,.4); }
+.player.swap-target button.slot-btn:hover .disc { transform: scale(1.06); }
+@media (prefers-reduced-motion: reduce) { .player.selected .disc { animation: none; } }
 .seg-5 { grid-template-columns: repeat(5, 1fr); }
 .seg-5 span { font-size: 15px; padding: 10px 0; }

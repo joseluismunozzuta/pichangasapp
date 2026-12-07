@@ -18,12 +18,20 @@ type Props = {
   hostOf?: (uid: string) => string | null;
   /** Mis invitados (se marcan con borde naranja, como "yo" en dorado) */
   mineIds?: string[];
+  /** Jugador elegido para moverlo (se marca con un aro que late) */
+  selectedId?: string | null;
+  /** Tocar a un jugador de la cancha: elegirlo o, si el organizador ya eligió a otro, intercambiarlos */
+  onPlayerTap?: (uid: string) => void;
+  /** A quién se puede tocar en la cancha */
+  canTap?: (uid: string) => boolean;
+  /** El organizador ya eligió a alguien: tocar a otro jugador los intercambia */
+  swapping?: boolean;
 };
 
 export const TEAM_NAMES = { A: "Blancos", B: "Azules" } as const;
 export const TEAM_COLORS = { A: "#ffffff", B: "#2f6bff" } as const;
 
-export function Pitch({ format, players, meId, canPick, onPick, mvpId, photoOf, balance, hostOf, mineIds = [] }: Props) {
+export function Pitch({ format, players, meId, canPick, onPick, mvpId, photoOf, balance, hostOf, mineIds = [], selectedId, onPlayerTap, canTap, swapping }: Props) {
   const slots = formationSlots(format);
   const confirmed = players.filter((p) => p.status === "in");
   const bySlot = (team: "A" | "B", idx: number) => confirmed.find((p) => p.team === team && p.slot === idx);
@@ -37,19 +45,16 @@ export function Pitch({ format, players, meId, canPick, onPick, mvpId, photoOf, 
       const left = team === "A" ? s.x : 100 - s.x;
       const top = team === "A" ? 100 - s.y / 2 : s.y / 2;
       const host = p ? (hostOf?.(p.uid) ?? null) : null;
-      const cls = `player ${team.toLowerCase()} ${s.role === "GK" ? "gk" : ""} ${p ? "" : "empty"} ${p && p.uid === meId ? "me" : ""} ${host ? "guest" : ""} ${p && mineIds.includes(p.uid) ? "mine" : ""} ${left < 20 || left > 80 ? "edge" : ""}`;
+      const cls = `player ${team.toLowerCase()} ${s.role === "GK" ? "gk" : ""} ${p ? "" : "empty"} ${p && p.uid === meId ? "me" : ""} ${host ? "guest" : ""} ${p && mineIds.includes(p.uid) ? "mine" : ""} ${p && p.uid === selectedId ? "selected" : ""} ${p && swapping && p.uid !== selectedId && canTap?.(p.uid) ? "swap-target" : ""} ${left < 20 || left > 80 ? "edge" : ""}`;
       const style = { left: `${left}%`, top: `${top}%` };
       if (p) {
-        return (
-          <div
-            key={`${team}${s.index}`}
-            className={cls}
-            style={style}
-            title={`${p.name}${host ? ` · invitado de ${host}` : ""} · ${ROLE_LABEL[s.role]}`}
-          >
+        const title = `${p.name}${host ? ` · invitado de ${host}` : ""} · ${ROLE_LABEL[s.role]}`;
+        const body = (
+          <>
             <span className="disc">
               <Face name={p.name} src={photoOf?.(p.uid) ?? p.photo} />
               {p.uid === mvpId && <span className="badge-mvp" aria-label="MVP">★</span>}
+              {swapping && p.uid !== selectedId && canTap?.(p.uid) && <span className="badge-swap" aria-hidden>⇄</span>}
             </span>
             {/* Invitado: píldora naranja «INV | Piero» (quién lo trajo se ve en la lista y al tocarlo) */}
             {host ? (
@@ -60,6 +65,22 @@ export function Pitch({ format, players, meId, canPick, onPick, mvpId, photoOf, 
             ) : (
               <span className="pname">{pitchName(p.name)}</span>
             )}
+          </>
+        );
+        if (onPlayerTap && canTap?.(p.uid)) {
+          const action =
+            p.uid === selectedId ? `Soltar a ${p.name}` : swapping ? `Intercambiar con ${p.name}` : `Elegir a ${p.name} para moverlo`;
+          return (
+            <div key={`${team}${s.index}`} className={cls} style={style} title={title}>
+              <button className="slot-btn" onClick={() => onPlayerTap(p.uid)} aria-label={action} aria-pressed={p.uid === selectedId}>
+                {body}
+              </button>
+            </div>
+          );
+        }
+        return (
+          <div key={`${team}${s.index}`} className={cls} style={style} title={title}>
+            {body}
           </div>
         );
       }
