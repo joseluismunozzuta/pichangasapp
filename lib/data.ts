@@ -335,6 +335,34 @@ function fillFreedSpot(players: Players, m: Match, ctx: TeamCtx) {
 }
 
 /**
+ * El organizador (o un admin) anota a un miembro que no respondió o que dijo que no iba.
+ * Cuenta igual que si él mismo hubiera tocado «Voy»: entra con la hora de ahora y, si ya está lleno,
+ * va al final de la lista de espera. Queda marcado quién lo anotó (para avisarle).
+ */
+export async function addPlayer(by: User, matchId: string, uid: string, ctx: TeamCtx) {
+  const ref = doc(db, "matches", matchId);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error("Pichanga no encontrada");
+    const m = { id: snap.id, ...snap.data() } as Match;
+    if (matchState(m) !== "upcoming") throw new Error("La pichanga ya empezó.");
+    const players: Players = { ...(m.players ?? {}) };
+    const prev = players[uid];
+    if (prev?.status === "in" || prev?.status === "waitlist") return;
+    const member = ctx.members[uid];
+    if (!member) throw new Error("Esa persona ya no está en el grupo.");
+    const confirmed = Object.values(players).filter((p) => p.status === "in").length;
+    const status = confirmed >= m.format * 2 ? "waitlist" : "in";
+    players[uid] = { name: member.name, photo: member.photoURL ?? null, status, team: null, slot: null, paid: prev?.paid ?? false, at: Date.now(), addedBy: by.uid };
+    if (status === "in") {
+      if (m.teamMode === "balanced") rebalance(players, m.format, ctx);
+      else autoPlace(players, uid, m.format, ctx);
+    }
+    tx.update(ref, { players });
+  });
+}
+
+/**
  * El organizador (o un admin) baja a un jugador: pasa a «No van», queda marcado quién lo bajó
  * (para el aviso) y entra el primero de la lista de espera. Si ya había pagado, se conserva la marca.
  */

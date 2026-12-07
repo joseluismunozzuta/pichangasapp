@@ -196,10 +196,23 @@ async function rosterChanged(app: App, callerUid: string, isManager: boolean, ma
   const left = Object.keys(prev).filter((u) => prev[u] === "in" && now[u] !== "in");
   let sent = 0;
 
+  // ¿Lo anotó el organizador? (solo si quien avisa es organizador/admin y es quien lo anotó)
+  const addedByCaller = (u: string) => isManager && m.players[u]?.addedBy === callerUid && u !== callerUid && !hostOf(u);
+  for (const u of Object.keys(now).filter((u) => (now[u] === "in" || now[u] === "waitlist") && prev[u] !== "in" && prev[u] !== "waitlist")) {
+    if (!addedByCaller(u) || !(await claim(db, m.id, `added_${u}_${m.players[u]?.at ?? 0}`))) continue;
+    const who = await managerName(db, m, callerUid);
+    sent += await sendToUsers(app, [u], {
+      title: now[u] === "in" ? "✅ Te anotaron en la pichanga" : "⏳ Te anotaron en la lista de espera",
+      body: `${who} te anotó en ${m.title} · ${when(m)} en ${m.location}. Si no puedes ir, bájate para que entre otro.`,
+      url: url(m),
+      tag: `added-${m.id}`,
+    });
+  }
+
   for (const u of joined) {
     if (!(await claim(db, m.id, `joined_${u}`))) continue; // un aviso por persona, aunque entre y salga
     sent += await sendToUsers(app, notMe([...confirmed, m.createdBy]).filter((x) => x !== u), {
-      title: `🙋 ${nameOf(u)} se unió a la pichanga`,
+      title: addedByCaller(u) ? `🙋 ${await managerName(db, m, callerUid)} anotó a ${nameOf(u)}` : `🙋 ${nameOf(u)} se unió a la pichanga`,
       body: `${m.title}: van ${confirmed.length}/${cap}. ${faltan}`,
       url: url(m),
       tag: `roster-${m.id}`,

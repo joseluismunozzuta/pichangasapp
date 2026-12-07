@@ -50,6 +50,7 @@ export type Player = {
   photo?: string | null;
   at: number; // ms, orden de llegada
   removedBy?: string; // uid del organizador que lo bajó (si no se bajó él mismo)
+  addedBy?: string; // uid del organizador que lo anotó (si no confirmó él mismo)
   /** Invitado: uid del miembro que lo trajo (los invitados solo existen en esta pichanga) */
   guestOf?: string;
   /** Solo invitados: posición que marcó quien lo trajo y nivel (siempre 3) */

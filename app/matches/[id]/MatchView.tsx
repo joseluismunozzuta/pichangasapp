@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth, useGroup, useGroupMatches, useGroupStats, useMatch, useMembers } from "@/lib/hooks";
-import { addGuest, changeFormat, deleteMatch, dropGuest, updateMatchDetails, removePlayer, reshuffle, rsvp, setScore, setTeamMode, takeSlot, togglePaid, undoBalance, voteMvp } from "@/lib/data";
+import { addGuest, addPlayer, changeFormat, deleteMatch, dropGuest, updateMatchDetails, removePlayer, reshuffle, rsvp, setScore, setTeamMode, takeSlot, togglePaid, undoBalance, voteMvp } from "@/lib/data";
 import { useState } from "react";
 import { ConfirmPaidModal, FieldPayment, Modal } from "@/components/Payment";
 import { notify } from "@/lib/push";
@@ -64,6 +64,13 @@ export function MatchView({ id }: { id: string }) {
   const me = uid ? m.players?.[uid] : undefined;
   const pending = isMember ? stats.filter((s) => !m.players?.[s.uid]) : [];
   // El organizador/admin puede bajar a otros mientras la pichanga no empieza; cada miembro, a sus invitados
+  // El organizador/admin también anota a quien no respondió o dijo que no (cuenta como si tocara «Voy»)
+  const canAdd = (u: string) => canManage && state === "upcoming" && !!ctx.members[u] && !m.players?.[u]?.guestOf;
+  const addOne = (u: string) =>
+    act.run(async () => {
+      await addPlayer(user!, m.id, u, ctx);
+      void notify(user!, "roster", m.id);
+    });
   const canRemove = (u: string) => state === "upcoming" && u !== uid && (canManage || m.players?.[u]?.guestOf === uid);
 
   const tally = mvpTally(m);
@@ -456,11 +463,17 @@ export function MatchView({ id }: { id: string }) {
       {pending.length > 0 && state === "upcoming" && (
         <>
           <h2>Sin responder ({pending.length})</h2>
+          {canManage && <p className="muted small" style={{ marginTop: -6 }}>¿Te confirmó por otro lado? Tócale «✓ Irá» y entra como si lo hubiera marcado él ahora.</p>}
           <div className="card bench">
             {pending.map((p) => (
               <span key={p.uid} className="chip">
                 <Avatar name={p.name} src={p.photoURL} size={28} />
                 {firstName(p.name)}
+                {canAdd(p.uid) && (
+                  <button className="chip-add" disabled={!ready || act.busy} aria-label={`Anotar a ${p.name}: irá`} title="Irá" onClick={() => addOne(p.uid)}>
+                    ✓ Irá
+                  </button>
+                )}
               </span>
             ))}
           </div>
@@ -472,9 +485,16 @@ export function MatchView({ id }: { id: string }) {
           <h2>No van ({out.length})</h2>
           <div className="card bench">
             {out.map((p) => (
-              <span key={p.uid} className="chip" style={{ opacity: 0.7 }}>
-                <Avatar name={nameOf(p.uid)} src={photoOf(p.uid)} size={28} />
-                {firstName(nameOf(p.uid))}
+              <span key={p.uid} className="chip">
+                <span className="row" style={{ gap: 8, opacity: 0.7 }}>
+                  <Avatar name={nameOf(p.uid)} src={photoOf(p.uid)} size={28} />
+                  {firstName(nameOf(p.uid))}
+                </span>
+                {canAdd(p.uid) && (
+                  <button className="chip-add" disabled={!ready || act.busy} aria-label={`Anotar a ${nameOf(p.uid)}: irá`} title="Irá" onClick={() => addOne(p.uid)}>
+                    ✓ Irá
+                  </button>
+                )}
               </span>
             ))}
           </div>

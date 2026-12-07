@@ -338,6 +338,9 @@ details summary { cursor: pointer; }
 .btn-remove { padding: 6px 10px; color: var(--muted); }
 .btn-remove:hover { color: var(--red); border-color: rgba(255, 90, 95, .35); }
 .chip-x { margin-left: 2px; width: 22px; height: 22px; border-radius: 999px; border: 0; background: rgba(255,255,255,.08); color: inherit; font-size: 12px; line-height: 1; cursor: pointer; }
+.chip-add { margin-left: 4px; padding: 3px 8px; border-radius: 999px; border: 1px solid rgba(46, 204, 113, .45); background: rgba(46, 204, 113, .12); color: #5fe39a; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.chip-add:hover { background: rgba(46, 204, 113, .25); }
+.chip-add:disabled { opacity: .5; cursor: default; }
 .chip-x:hover { background: rgba(255, 90, 95, .25); color: var(--red); }
 .warn-box { padding: 10px 12px; border-radius: 10px; background: rgba(255, 212, 59, .1); border: 1px solid rgba(255, 212, 59, .35); font-size: 14px; }
 
