@@ -129,25 +129,36 @@ export function MatchView({ id }: { id: string }) {
   // le obliga a generar la vista previa con el conteo de ahora y no la de la primera vez que se compartió
   const v = previewVersion({ confirmed: confirmed.length, format: m.format, title: m.title, location: m.location ?? "", startsMs: start });
   const url = typeof window !== "undefined" ? `${location.origin}/matches/${m.id}?v=${v}` : "";
-  // Lista de WhatsApp: los dos últimos números son para los arqueros (🧤). Si alguien ya está en el arco
-  // de la cancha, va ahí; el resto se ordena por llegada desde arriba.
+  // Lista de WhatsApp separada por equipos (como están en la cancha). En cada equipo el último número
+  // es el arco (🧤): si alguien ya está de arquero va ahí; el resto se ordena por llegada desde arriba.
   const slotsOf = formationSlots(m.format);
   const isKeeper = (p: (typeof confirmed)[number]) => p.team !== null && p.slot !== null && slotsOf[p.slot]?.role === "GK";
-  const keepers = confirmed.filter(isKeeper).slice(0, 2);
-  const lineup: (string | null)[] = Array.from({ length: cap }, () => null);
-  keepers.forEach((p, i) => (lineup[cap - 1 - i] = label(p.uid)));
-  for (const p of confirmed.filter((p) => !keepers.includes(p))) {
-    const free = lineup.indexOf(null);
-    if (free >= 0) lineup[free] = label(p.uid);
-  }
+  const teamList = (t: "A" | "B") => {
+    const mine = confirmed.filter((p) => p.team === t);
+    const keeper = mine.find(isKeeper);
+    const lines: (string | null)[] = Array.from({ length: m.format }, () => null);
+    if (keeper) lines[m.format - 1] = label(keeper.uid);
+    for (const p of mine.filter((p) => p !== keeper)) {
+      const free = lines.indexOf(null);
+      if (free >= 0) lines[free] = label(p.uid);
+    }
+    return [
+      `${t === "A" ? "⚪" : "🔵"} *${TEAM_NAMES[t]}* (${mine.length}/${m.format})`,
+      ...lines.map((name, i) => `${i + 1}. ${i === m.format - 1 ? "🧤 " : ""}${name ?? ""}`),
+    ];
+  };
+  const noTeam = confirmed.filter((p) => p.team !== "A" && p.team !== "B");
   // El clásico mensaje de lista de WhatsApp, pero generado por la app y con link para confirmar
   const waText = [
     `⚽ *${m.title}* — ${m.format}v${m.format}`,
     `📅 ${fmtDate(start, { weekday: "long" })}`,
     `📍 ${m.location}`,
     "",
-    ...lineup.map((name, i) => `${i + 1}. ${i >= cap - 2 ? "🧤 " : ""}${name ?? ""}`),
-    waitlist.length ? `\n⏳ En espera: ${waitlist.map((p) => label(p.uid, true)).join(", ")}` : "",
+    ...teamList("A"),
+    "",
+    ...teamList("B"),
+    ...(noTeam.length ? [`\n🔄 Por ubicar: ${noTeam.map((p) => label(p.uid, true)).join(", ")}`] : []),
+    ...(waitlist.length ? [`\n⏳ En espera: ${waitlist.map((p) => label(p.uid, true)).join(", ")}`] : []),
     "",
     confirmed.length < cap ? `Faltan ${cap - confirmed.length}. Confirma con un toque 👇` : "¡Completo! Lista de espera 👇",
   ].join("\n");
