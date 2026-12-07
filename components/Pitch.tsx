@@ -37,7 +37,7 @@ export function Pitch({ format, players, meId, canPick, onPick, mvpId, photoOf, 
       const left = team === "A" ? s.x : 100 - s.x;
       const top = team === "A" ? 100 - s.y / 2 : s.y / 2;
       const host = p ? (hostOf?.(p.uid) ?? null) : null;
-      const cls = `player ${team.toLowerCase()} ${s.role === "GK" ? "gk" : ""} ${p ? "" : "empty"} ${p && p.uid === meId ? "me" : ""} ${host ? "guest" : ""} ${p && mineIds.includes(p.uid) ? "mine" : ""}`;
+      const cls = `player ${team.toLowerCase()} ${s.role === "GK" ? "gk" : ""} ${p ? "" : "empty"} ${p && p.uid === meId ? "me" : ""} ${host ? "guest" : ""} ${p && mineIds.includes(p.uid) ? "mine" : ""} ${left < 20 || left > 80 ? "edge" : ""}`;
       const style = { left: `${left}%`, top: `${top}%` };
       if (p) {
         return (
@@ -50,10 +50,17 @@ export function Pitch({ format, players, meId, canPick, onPick, mvpId, photoOf, 
             <span className="disc">
               <Face name={p.name} src={photoOf?.(p.uid) ?? p.photo} />
               {p.uid === mvpId && <span className="badge-mvp" aria-label="MVP">★</span>}
-              {host && <span className="badge-guest" aria-label={`Invitado de ${host}`}>INV</span>}
+              {host && <span className="badge-guest">INV</span>}
             </span>
-            <span className="pname">{firstName(p.name)}</span>
-            {host && <span className="guest-of">de {firstName(host)}</span>}
+            {/* Invitado: el nombre va en naranja con quién lo trajo, en la misma línea (no agrega altura ni se sale de la cancha) */}
+            {host ? (
+              <span className="pname guest-name" aria-label={`${p.name}, invitado de ${host}`}>
+                <span className="gn">{firstName(p.name)}</span>
+                <span className="gh">de {firstName(host)}</span>
+              </span>
+            ) : (
+              <span className="pname">{firstName(p.name)}</span>
+            )}
           </div>
         );
       }
@@ -97,7 +104,10 @@ export function Pitch({ format, players, meId, canPick, onPick, mvpId, photoOf, 
       <TeamHead team="A" count={count("A")} format={format} formation={formation} pos="bottom" />
       {hostOf && confirmed.some((p) => hostOf(p.uid)) && (
         <p className="guest-legend muted small">
-          <span className="badge-guest">INV</span> Invitado: juega solo esta pichanga. Debajo va quién lo trajo.
+          <span className="guest-name-demo">
+            <span className="badge-guest">INV</span>
+          </span>
+          Invitado (en naranja, con quién lo trajo): juega solo esta pichanga.
         </p>
       )}
       {balancePct !== null && confirmed.length >= 4 && (

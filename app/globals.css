@@ -337,25 +337,27 @@ details summary { cursor: pointer; }
 .warn-box { padding: 10px 12px; border-radius: 10px; background: rgba(255, 212, 59, .1); border: 1px solid rgba(255, 212, 59, .35); font-size: 14px; }
 
 /* ───────── Invitados ───────── */
-/* Etiqueta "INV" en la esquina del disco del invitado (arriba a la izquierda: la estrella del MVP va a la derecha) */
-.badge-guest {
-  position: absolute; top: -7px; left: -10px; padding: 2px 5px; border-radius: 5px; line-height: 1;
-  font-family: var(--font-display); font-size: 10px; font-weight: 800; letter-spacing: .05em;
-  background: #ff9f1c; color: #2b1600; box-shadow: 0 2px 4px rgba(0,0,0,.4);
-}
+/* Invitado: disco con borde punteado, etiqueta INV en la esquina y nombre en naranja «PEPE de BETO» */
 .player.guest .disc { border-style: dashed; }
-.player .guest-of {
-  font-size: 10px; font-weight: 600; color: #ffd8a8; line-height: 1.1; max-width: 100%;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: -2px;
-  background: rgba(6, 14, 29, .7); padding: 0 5px; border-radius: 4px;
+.badge-guest {
+  position: absolute; top: -6px; left: -9px; padding: 2px 4px; border-radius: 4px; line-height: 1;
+  font-family: var(--font-display); font-size: 10px; font-weight: 800; letter-spacing: .05em;
+  background: #ff9f1c; color: #2b1600; box-shadow: 0 2px 4px rgba(0,0,0,.45);
 }
+.guest-name-demo .badge-guest { position: static; display: inline-block; }
+.player .pname.guest-name {
+  display: inline-flex; align-items: baseline; gap: 4px; max-width: 140%;
+  background: #ff9f1c; color: #2b1600;
+}
+.player.edge .pname.guest-name { max-width: 100%; } /* en las bandas no se sale de la cancha */
+.guest-name .gn { flex: 0 1 auto; max-width: 64%; overflow: hidden; text-overflow: ellipsis; }
+.guest-name .gh { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .78em; font-weight: 600; opacity: .8; }
 .player.mine .disc { box-shadow: 0 0 0 3px #ff9f1c, 0 4px 10px rgba(0,0,0,.4); }
 .tag-guest {
   display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; padding: 1px 6px; border-radius: 5px; vertical-align: 2px;
   font-size: 11px; font-weight: 700; background: rgba(255, 159, 28, .16); color: #ffb54d; border: 1px solid rgba(255, 159, 28, .35);
 }
 .guest-legend { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; }
-.guest-legend .badge-guest { position: static; }
 .mover { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 8px; }
 .mover button { all: unset; cursor: pointer; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line-2); font-size: 13px; font-weight: 700; }
 .mover button[aria-pressed="true"] { background: var(--white); color: var(--night); border-color: var(--white); }

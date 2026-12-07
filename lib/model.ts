@@ -87,8 +87,6 @@ export type Match = {
 
 export type PlayerRow = Player & { uid: string };
 
-/** Cuántos invitados puede tener anotados (confirmados o en espera) un mismo miembro. */
-export const MAX_GUESTS = 2;
 export const GUEST_RATING = 3;
 
 export const isGuest = (p: Pick<Player, "guestOf"> | undefined | null): boolean => !!p?.guestOf;

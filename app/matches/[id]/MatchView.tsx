@@ -13,7 +13,6 @@ import {
   GUEST_RATING,
   guestsOf,
   matchState,
-  MAX_GUESTS,
   mvpTally,
   mvpWinner,
   playerScore,
@@ -540,7 +539,7 @@ export function MatchView({ id }: { id: string }) {
             <div className="row" style={{ marginTop: 8, alignItems: "center" }}>
               <button
                 className="btn btn-sm btn-ghost"
-                disabled={!ready || act.busy || myGuests.length >= MAX_GUESTS}
+                disabled={!ready || act.busy}
                 onClick={() => setGuestForm(true)}
               >
                 ＋ Llevo un invitado
