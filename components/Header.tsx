@@ -16,7 +16,7 @@ export function Header() {
   // Primer paso obligatorio: elegir apodo
   useEffect(() => {
     if (!loading && user && profile && !profile.nickname && path !== "/bienvenida") {
-      router.replace(`/bienvenida?next=${encodeURIComponent(location.pathname + location.search)}`);
+      router.replace(`/bienvenida?next=${encodeURIComponent(location.pathname + location.search + location.hash)}`);
     }
   }, [loading, user, profile, path, router]);
 

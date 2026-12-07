@@ -1,6 +1,7 @@
 import { ImageResponse } from "next/og";
 import { fetchMatchPreview } from "@/lib/rest";
 import { fmtDate } from "@/lib/time";
+import { isOver } from "@/lib/util";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,6 +17,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const cap = m ? m.format * 2 : 0;
   const confirmed = m?.confirmed ?? 0;
   const missing = Math.max(0, cap - confirmed);
+  const over = !!m && isOver(Date.parse(m.startsAt));
   return new ImageResponse(
     (
       <div
@@ -30,8 +32,17 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
           <div style={{ fontSize: 38, opacity: 0.85, marginTop: 8 }}>{m ? `${fmtDate(m.startsAt)} · ${m.location}` : ""}</div>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 24 }}>
-          <div style={{ fontSize: 96, fontWeight: 900, color: "#2fd27a" }}>{m ? `${confirmed}/${cap}` : ""}</div>
-          <div style={{ fontSize: 40, display: "flex" }}>{m ? (missing > 0 ? `Faltan ${missing}. ¡Confirma aquí!` : "¡Completo! Anótate en espera") : ""}</div>
+          {over ? (
+            <>
+              <div style={{ fontSize: 64, fontWeight: 900, display: "flex", background: "#ffc83d", color: "#0b1410", borderRadius: 20, padding: "8px 24px", marginRight: 24 }}>MVP</div>
+              <div style={{ fontSize: 52, fontWeight: 800, display: "flex", color: "#ffc83d" }}>Terminó. ¿Quién fue la figura? ¡Vota!</div>
+            </>
+          ) : (
+            <>
+              <div style={{ fontSize: 96, fontWeight: 900, color: "#2fd27a" }}>{m ? `${confirmed}/${cap}` : ""}</div>
+              <div style={{ fontSize: 40, display: "flex" }}>{m ? (missing > 0 ? `Faltan ${missing}. ¡Confirma aquí!` : "¡Completo! Anótate en espera") : ""}</div>
+            </>
+          )}
         </div>
       </div>
     ),

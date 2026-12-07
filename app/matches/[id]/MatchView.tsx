@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth, useGroup, useGroupMatches, useGroupStats, useMatch, useMembers } from "@/lib/hooks";
 import { addGuest, addPlayer, changeFormat, deleteMatch, dropGuest, updateMatchDetails, removePlayer, reshuffle, rsvp, setScore, setTeamMode, takeSlot, togglePaid, undoBalance, voteMvp } from "@/lib/data";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ConfirmPaidModal, FieldPayment, Modal } from "@/components/Payment";
 import { notify } from "@/lib/push";
 import { FORMATS, formationSlots, ROLE_LABEL } from "@/lib/formations";
@@ -22,7 +22,7 @@ import {
   type Position,
 } from "@/lib/model";
 import { fmtDate, relative, toLocalInput } from "@/lib/time";
-import { firstName, previewVersion, soles } from "@/lib/util";
+import { firstName, MATCH_MS, previewVersion, soles } from "@/lib/util";
 import { Avatar, Kit } from "@/components/ui";
 import { Pitch, TEAM_COLORS, TEAM_NAMES } from "@/components/Pitch";
 import { Loading, ShareButtons, useAction } from "@/components/forms";
@@ -46,6 +46,7 @@ export function MatchView({ id }: { id: string }) {
   const [mover, setMover] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
+  useScrollToMvp(!match.loading && !loading && !!m);
 
   if (match.loading || loading) return <Loading />;
   if (!m) return <div className="card" style={{ marginTop: 24 }}>Esta pichanga no existe o fue cancelada.</div>;
@@ -165,6 +166,19 @@ export function MatchView({ id }: { id: string }) {
 
   const ready = !isMember || (!members.loading && !groupMatches.loading);
 
+  // Al terminar: solo los que jugaron ven el aviso para invitar al grupo a votar al MVP
+  const iPlayed = !!uid && me?.status === "in";
+  const votesIn = Object.keys(m.votes ?? {}).length;
+  const voters = confirmed.filter((p) => !p.guestOf).length;
+  const mvpText = [
+    `🏁 *Terminó ${m.title}*`,
+    ...(m.scoreA !== null && m.scoreB !== null ? [`⚪ ${TEAM_NAMES.A} ${m.scoreA}–${m.scoreB} ${TEAM_NAMES.B} 🔵`] : []),
+    "",
+    "🏆 ¿Quién fue el MVP? Vota aquí, toma 5 segundos 👇",
+    `${url}#mvp`,
+    ...(votesIn > 0 ? ["", `Van ${votesIn} de ${voters} votos.`] : []),
+  ].join("\n");
+
   return (
     <>
       <div className="muted small" style={{ marginTop: 18 }}>
@@ -179,6 +193,22 @@ export function MatchView({ id }: { id: string }) {
           <h1 style={{ margin: "2px 0 0" }}>{m.title}</h1>
         </div>
       </div>
+      {state === "finished" && iPlayed && confirmed.length > 1 && Date.now() < start + MATCH_MS + 24 * 3600 * 1000 && (
+        <div className="finished-card" style={{ marginTop: 16 }}>
+          <div className="kicker" style={{ color: "var(--gold)" }}>🏁 Pichanga terminada</div>
+          <div className="display" style={{ fontSize: 24, fontWeight: 800, lineHeight: 1.1, margin: "4px 0 6px" }}>
+            ¿Quién fue el MVP?
+          </div>
+          <p className="muted small" style={{ margin: "0 0 12px" }}>
+            {votesIn === 0 ? "Nadie ha votado todavía." : `Van ${votesIn} de ${voters} votos.`}{" "}
+            {myVote ? "Tú ya votaste." : <a href="#mvp">Vota tú también ↓</a>} Pásale la voz al grupo para que nadie se quede sin votar.
+          </p>
+          <a className="btn btn-wa btn-block" href={`https://wa.me/?text=${encodeURIComponent(mvpText)}`} target="_blank" rel="noreferrer">
+            Invita al grupo a votar por el MVP
+          </a>
+        </div>
+      )}
+
       <div className="match-facts">
         <div className="fact">
           <div className="k">Hora</div>
@@ -396,7 +426,7 @@ export function MatchView({ id }: { id: string }) {
       />
 
       {state !== "upcoming" && confirmed.length > 1 && (
-        <MvpSection m={m} uid={uid} canManage={canManage} myVote={myVote} tally={tally} nameOf={nameOf} photoOf={photoOf} mvpId={mvpId} act={act} />
+        <MvpSection m={m} state={state} uid={uid} canManage={canManage} myVote={myVote} tally={tally} nameOf={nameOf} photoOf={photoOf} mvpId={mvpId} act={act} />
       )}
 
       <h2>Confirmados ({confirmed.length})</h2>
@@ -652,6 +682,7 @@ export function MatchView({ id }: { id: string }) {
 
 function MvpSection({
   m,
+  state,
   uid,
   canManage,
   myVote,
@@ -662,6 +693,7 @@ function MvpSection({
   act,
 }: {
   m: Match;
+  state: ReturnType<typeof matchState>;
   uid: string | null;
   canManage: boolean;
   myVote: string | undefined;
@@ -674,8 +706,10 @@ function MvpSection({
   const { user } = useAuth();
   const confirmed = playersOf(m).filter((p) => p.status === "in");
   const iPlayed = !!uid && m.players?.[uid]?.status === "in";
+  // Votan los que jugaron con cuenta; los invitados no votan (pero sí se puede votar por ellos)
+  const voters = confirmed.filter((p) => !p.guestOf).length;
   return (
-    <>
+    <section id="mvp" className="anchor">
       <h2>MVP del partido</h2>
       {mvpId && (
         <div className="mvp-card" style={{ marginBottom: 10 }}>
@@ -683,7 +717,7 @@ function MvpSection({
           <div>
             <div className="kicker" style={{ color: "var(--gold)" }}>★ Figura del partido</div>
             <div className="display" style={{ fontSize: 30, fontWeight: 800, lineHeight: 1 }}>{nameOf(mvpId)}</div>
-            <div className="muted small">{tally[0]?.votes} votos</div>
+            <div className="muted small">{tally[0]?.votes} voto{tally[0]?.votes === 1 ? "" : "s"}</div>
           </div>
         </div>
       )}
@@ -704,6 +738,17 @@ function MvpSection({
           </div>
         </div>
       )}
+      {!iPlayed && state === "finished" && (
+        <p className="muted small">
+          {user ? (
+            "Solo votan los que jugaron esta pichanga."
+          ) : (
+            <>
+              <Link href={`/login?next=${encodeURIComponent(`/matches/${m.id}#mvp`)}`}>Entra con Google</Link> para votar si jugaste.
+            </>
+          )}
+        </p>
+      )}
       {tally.length > 0 && (
         <div className="card">
           {tally.map((t, i) => (
@@ -718,7 +763,7 @@ function MvpSection({
             </div>
           ))}
           <p className="muted small" style={{ marginBottom: 0 }}>
-            {tally.reduce((s, t) => s + t.votes, 0)} de {confirmed.length} votaron.
+            {tally.reduce((s, t) => s + t.votes, 0)} de {voters} votaron.
           </p>
         </div>
       )}
@@ -739,8 +784,25 @@ function MvpSection({
           <button className="btn btn-sm">Guardar</button>
         </form>
       )}
-    </>
+    </section>
   );
+}
+
+/** Si el link trae #mvp (el mensaje de WhatsApp o el aviso push), baja a la votación cuando la página ya cargó. */
+function useScrollToMvp(ready: boolean) {
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    if (!ready || done || location.hash !== "#mvp") return;
+    // Se espera un momento a que carguen miembros y la cancha para que la posición no salte
+    const t = setTimeout(() => {
+      const el = document.getElementById("mvp");
+      if (!el) return;
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+      el.classList.add("flash");
+      setDone(true);
+    }, 600);
+    return () => clearTimeout(t);
+  }, [ready, done]);
 }
 
 function downloadIcs(m: Match, url: string) {

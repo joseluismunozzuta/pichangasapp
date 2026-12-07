@@ -1,6 +1,7 @@
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import { adminApp } from "./admin";
 import { claim, sendToUsers } from "./push";
+import { MATCH_MS } from "../util";
 import { firstName, hour, mvpOf, plural, teamName, uidsWith, url, yapeLine, type ServerMatch } from "./match";
 
 const H = 3600 * 1000;
@@ -9,7 +10,7 @@ const H = 3600 * 1000;
  * Recordatorios programados (corre cada 10 minutos en Netlify):
  * - 24 h antes: a los confirmados, y a los que no respondieron si aún faltan jugadores
  * - 6 h y 2 h antes: a los confirmados
- * - 2 h después de que termina (dura 90 min): a los que jugaron, para votar al MVP;
+ * - 2 h después de que termina (dura 1 h): a los que jugaron, para votar al MVP;
  *   12 h más tarde, otra vez a los que aún no votaron
  * - Cuota pendiente: cada 12 h desde que se marcó la cancha como pagada, a los inscritos que no han
  *   pagado, hasta que empieza el partido
@@ -80,7 +81,7 @@ export async function runReminders(now = Date.now()) {
   }
 
   // Terminadas hace 2 a 26 h → votar MVP, cobrar, anunciar resultado
-  const END = 1.5 * H;
+  const END = MATCH_MS;
   const past = await db
     .collection("matches")
     .where("startsAt", ">=", Timestamp.fromMillis(now - END - 26 * H))
@@ -99,7 +100,7 @@ export async function runReminders(now = Date.now()) {
       await sendToUsers(app, pending, {
         title: mvpKey === "mvp1" ? "🏆 ¿Quién fue el MVP?" : "🏆 Aún no votas por el MVP",
         body: `${m.title}: elige a la figura del partido. Toma 5 segundos.`,
-        url: url(m),
+        url: `${url(m)}#mvp`,
         tag: `mvp-${m.id}`,
       });
       log.push(`${mvpKey}:${m.id}`);

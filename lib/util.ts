@@ -22,8 +22,16 @@ export function soles(n: number) {
  * produce un link nuevo y WhatsApp vuelve a pedir la imagen y el texto actualizados.
  */
 export function previewVersion(p: { confirmed: number; format: number; title: string; location: string; startsMs: number }) {
-  const s = [p.confirmed, p.format, p.title, p.location, p.startsMs].join("|");
+  // Al terminar cambia la versión: la vista previa pasa de «Faltan X» a «Vota por el MVP»
+  const s = [p.confirmed, p.format, p.title, p.location, p.startsMs, isOver(p.startsMs) ? "fin" : ""].join("|");
   let h = 5381;
   for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
   return h.toString(36);
+}
+
+/** Una pichanga dura 1 hora: desde ahí se da por terminada y se vota al MVP. */
+export const MATCH_MS = 60 * 60 * 1000;
+
+export function isOver(startsMs: number, now = Date.now()) {
+  return now >= startsMs + MATCH_MS;
 }

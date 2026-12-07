@@ -1,4 +1,5 @@
 import type { Timestamp } from "firebase/firestore";
+import { MATCH_MS } from "./util";
 
 /*
  Modelo en Firestore
@@ -117,7 +118,7 @@ export function matchState(m: Match): "upcoming" | "live" | "finished" {
   const start = startMs(m);
   const now = Date.now();
   if (now < start) return "upcoming";
-  if (now < start + 90 * 60 * 1000) return "live";
+  if (now < start + MATCH_MS) return "live";
   return "finished";
 }
 

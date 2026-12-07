@@ -381,3 +381,9 @@ details summary { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .player.selected .disc { animation: none; } }
 .seg-5 { grid-template-columns: repeat(5, 1fr); }
 .seg-5 span { font-size: 15px; padding: 10px 0; }
+
+/* Aviso de pichanga terminada (solo a los que jugaron) */
+.finished-card { background: linear-gradient(135deg, rgba(255,200,61,.16), rgba(37,211,102,.08)); border: 1px solid rgba(255,200,61,.35); border-radius: 14px; padding: 16px; }
+.anchor { scroll-margin-top: 76px; }
+.anchor.flash > h2 { animation: flash-gold 1.6s ease 2; }
+@keyframes flash-gold { 50% { color: var(--gold); } }
