@@ -5,7 +5,7 @@ import { arrayUnion, doc, setDoc } from "firebase/firestore";
 import { db, app } from "./firebase";
 import { VAPID_KEY } from "./firebase-config";
 
-export type NotifyType = "created" | "paid" | "roster" | "balanced" | "changed" | "cancel";
+export type NotifyType = "created" | "paid" | "roster" | "balanced" | "changed" | "cancel" | "noshow";
 
 /**
  * Pide al servidor que avise al grupo (pichanga creada, cancha pagada, cambios en la lista,

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth, useGroup, useGroupMatches, useGroupStats, useMatch, useMembers } from "@/lib/hooks";
-import { addGuest, addPlayer, changeFormat, deleteMatch, dropGuest, updateMatchDetails, removePlayer, reshuffle, rsvp, setGoals, setScore, setTeamMode, takeSlot, togglePaid, undoBalance, voteMvp } from "@/lib/data";
+import { addGuest, addPlayer, changeFormat, deleteMatch, dropGuest, updateMatchDetails, removePlayer, reshuffle, rsvp, setGoals, setNoShow, setScore, setTeamMode, takeSlot, togglePaid, undoBalance, voteMvp } from "@/lib/data";
 import { MatchPhotos } from "@/components/MatchPhotos";
 import { useEffect, useState } from "react";
 import { ConfirmPaidModal, FieldPayment, Modal } from "@/components/Payment";
@@ -16,7 +16,10 @@ import {
   matchState,
   mvpTally,
   mvpWinner,
+  penaltyFor,
+  PENALTY_OPEN_MS,
   playerScore,
+  waitlistOrder,
   playersOf,
   startMs,
   type Match,
@@ -60,17 +63,22 @@ export function MatchView({ id }: { id: string }) {
 
   const players = playersOf(m);
   const confirmed = players.filter((p) => p.status === "in");
-  const waitlist = players.filter((p) => p.status === "waitlist");
+  const waitlist = players.filter((p) => p.status === "waitlist").sort(waitlistOrder);
+  // Al terminar, los que confirmaron y no fueron (marcados por quien organiza) no cuentan como que jugaron
+  const played = confirmed.filter((p) => !p.noShow);
+  // Castigo: si faltó a la pichanga anterior a la que se anota, pierde la prioridad en esta
+  const penaltyOf = (u: string) => (isMember ? penaltyFor(u, m, groupMatches.data) : null);
   // Los invitados bajados no se listan en «No van»: no son del grupo
   const out = players.filter((p) => p.status === "out" && !p.guestOf);
   const me = uid ? m.players?.[uid] : undefined;
+  const myPenalty = uid && (!me || me.status === "out") ? penaltyOf(uid) : null;
   const pending = isMember ? stats.filter((s) => !m.players?.[s.uid]) : [];
   // El organizador/admin puede bajar a otros mientras la pichanga no empieza; cada miembro, a sus invitados
   // El organizador/admin también anota a quien no respondió o dijo que no (cuenta como si tocara «Voy»)
   const canAdd = (u: string) => canManage && state === "upcoming" && !!ctx.members[u] && !m.players?.[u]?.guestOf;
   const addOne = (u: string) =>
     act.run(async () => {
-      await addPlayer(user!, m.id, u, ctx);
+      await addPlayer(user!, m.id, u, ctx, !!penaltyOf(u));
       void notify(user!, "roster", m.id);
     });
   const canRemove = (u: string) => state === "upcoming" && u !== uid && (canManage || m.players?.[u]?.guestOf === uid);
@@ -166,16 +174,16 @@ export function MatchView({ id }: { id: string }) {
   ].join("\n");
 
   const over = state === "finished";
-  const scorers = confirmed
+  const scorers = played
     .map((p) => ({ uid: p.uid, team: p.team, n: m.goals?.[p.uid] ?? 0 }))
     .filter((s) => s.n > 0)
     .sort((a, b) => b.n - a.n);
   const ready = !isMember || (!members.loading && !groupMatches.loading);
 
   // Al terminar: solo los que jugaron ven el aviso para invitar al grupo a votar al MVP
-  const iPlayed = !!uid && me?.status === "in";
+  const iPlayed = !!uid && me?.status === "in" && !me.noShow;
   const votesIn = Object.keys(m.votes ?? {}).length;
-  const voters = confirmed.filter((p) => !p.guestOf).length;
+  const voters = played.filter((p) => !p.guestOf).length;
   const mvpText = [
     `🏁 *Terminó ${m.title}*`,
     ...(m.scoreA !== null && m.scoreB !== null ? [`⚪ ${TEAM_NAMES.A} ${m.scoreA}–${m.scoreB} ${TEAM_NAMES.B} 🔵`] : []),
@@ -199,7 +207,7 @@ export function MatchView({ id }: { id: string }) {
           <h1 style={{ margin: "2px 0 0" }}>{m.title}</h1>
         </div>
       </div>
-      {state === "finished" && iPlayed && confirmed.length > 1 && Date.now() < start + MATCH_MS + 24 * 3600 * 1000 && (
+      {state === "finished" && iPlayed && played.length > 1 && Date.now() < start + MATCH_MS + 24 * 3600 * 1000 && (
         <div className="finished-card" style={{ marginTop: 16 }}>
           <div className="kicker" style={{ color: "var(--gold)" }}>🏁 Pichanga terminada</div>
           <div className="display" style={{ fontSize: 24, fontWeight: 800, lineHeight: 1.1, margin: "4px 0 6px" }}>
@@ -295,7 +303,7 @@ export function MatchView({ id }: { id: string }) {
       {over && <h2>Así jugamos</h2>}
       <Pitch
         format={m.format}
-        players={players}
+        players={over ? players.filter((p) => !p.noShow) : players}
         meId={uid}
         canPick={!!moverId && (freePick || isOrganizer) && !act.busy}
         onPick={moveTo}
@@ -438,22 +446,27 @@ export function MatchView({ id }: { id: string }) {
         url={url}
       />
 
-      {state !== "upcoming" && confirmed.length > 1 && (
+      {state !== "upcoming" && played.length > 1 && (
         <MvpSection m={m} state={state} uid={uid} canManage={canManage} myVote={myVote} tally={tally} nameOf={nameOf} photoOf={photoOf} mvpId={mvpId} act={act} />
       )}
 
-      {over && (canManage || scorers.length > 0) && confirmed.length > 1 && (
-        <GoalsSection m={m} confirmed={confirmed} canManage={canManage} label={label} act={act} />
+      {over && (canManage || scorers.length > 0) && played.length > 1 && (
+        <GoalsSection m={m} confirmed={played} canManage={canManage} label={label} act={act} />
       )}
 
       {state !== "upcoming" && <MatchPhotos m={m} user={user} myName={profile?.nickname || user?.displayName || "Jugador"} canManage={canManage} />}
 
-      <h2>{over ? "Jugaron" : "Confirmados"} ({confirmed.length})</h2>
+      <h2>{over ? "Jugaron" : "Confirmados"} ({over ? played.length : confirmed.length})</h2>
+      {over && canManage && (
+        <p className="muted small" style={{ marginTop: -6 }}>
+          ¿Alguien confirmó y no vino? Tócale «¿Faltó?»: no suma el partido y en su siguiente pichanga pierde la prioridad. La cuota la sigue debiendo.
+        </p>
+      )}
       <div className="card">
         {confirmed.length === 0 && <span className="muted">Nadie aún. ¡Sé el primero!</span>}
         <div className="sheet">
-          {confirmed.map((p, i) => (
-            <div key={p.uid} className="sheet-row">
+          {(over ? [...played, ...confirmed.filter((p) => p.noShow)] : confirmed).map((p, i) => (
+            <div key={p.uid} className={`sheet-row ${p.noShow ? "no-show" : ""}`}>
               <span className="num">{i + 1}</span>
               <Avatar name={nameOf(p.uid)} src={photoOf(p.uid)} size={36} />
               <span className="grow who">
@@ -461,9 +474,27 @@ export function MatchView({ id }: { id: string }) {
                   {nameOf(p.uid)}
                   {over && (m.goals?.[p.uid] ?? 0) > 0 && <span className="muted small"> · ⚽ {m.goals![p.uid]}</span>}
                 </span>
-                {(p.team || p.guestOf) && (
+                {(p.team || p.guestOf || p.noShow || (over && canManage)) && (
                   <span className="who-meta">
-                    {p.team && <span>{TEAM_NAMES[p.team]}</span>}
+                    {p.noShow && <span className="tag-penalty">🟥 Faltó</span>}
+                    {over && canManage && !p.guestOf && (
+                      <button
+                        className="link-btn"
+                        disabled={act.busy}
+                        onClick={() =>
+                          p.noShow
+                            ? act.run(() => setNoShow(user!, m.id, p.uid, false))
+                            : confirm(`¿${nameOf(p.uid)} confirmó y no vino? Se le marca la falta y en su siguiente pichanga pierde la prioridad.`) &&
+                              act.run(async () => {
+                                await setNoShow(user!, m.id, p.uid, true);
+                                void notify(user!, "noshow", m.id);
+                              })
+                        }
+                      >
+                        {p.noShow ? "Perdonar" : "¿Faltó?"}
+                      </button>
+                    )}
+                    {p.team && !p.noShow && <span>{TEAM_NAMES[p.team]}</span>}
                     {p.guestOf && (
                       <span className="tag-guest" title="Juega solo esta pichanga">
                         Invitado de {firstName(hostOf(p.uid) ?? "")}
@@ -510,6 +541,7 @@ export function MatchView({ id }: { id: string }) {
               <span key={p.uid} className="chip">
                 <Avatar name={nameOf(p.uid)} src={photoOf(p.uid)} size={28} />
                 {i + 1}. {nameOf(p.uid)}
+                {p.penalty && <span className="tag-penalty" title="Faltó a la pichanga anterior: entra si a 3 h queda cupo">🟥 sin prioridad</span>}
                 {p.guestOf && <span className="tag-guest">INV · de {firstName(hostOf(p.uid) ?? "")}</span>}
                 {canRemove(p.uid) && (
                   <button className="chip-x" aria-label={`Sacar a ${nameOf(p.uid)} de la espera`} onClick={() => setRemoving(p.uid)}>
@@ -655,21 +687,37 @@ export function MatchView({ id }: { id: string }) {
               Unirme al grupo para confirmar
             </Link>
           ) : (
+            <>
+            {(myPenalty || me?.penalty) && me?.status !== "in" && (
+              <p className="penalty-note">
+                🟥 <b>Faltaste a «{(myPenalty ?? penaltyOf(uid!))?.title ?? "la pichanga anterior"}».</b> En esta pichanga no tienes prioridad: vas al final de
+                la lista de espera y, si a 3 horas del partido todavía queda cupo, entras.
+              </p>
+            )}
             <div className="row">
               <div className="grow">
                 <StatusPill status={me?.status ?? null} />
                 {me?.status === "waitlist" && (
-                  <div className="muted small">Puesto {waitlist.findIndex((p) => p.uid === uid) + 1} en espera</div>
+                  <div className="muted small">
+                    Puesto {waitlist.findIndex((p) => p.uid === uid) + 1} en espera
+                    {me.penalty && " · sin prioridad por falta"}
+                  </div>
                 )}
               </div>
               {me?.status !== "in" && me?.status !== "waitlist" && (
                 <button className="btn btn-primary btn-lg" style={{ minWidth: 120 }} disabled={!ready || act.busy} onClick={() =>
                     act.run(async () => {
-                      await rsvp(user, m.id, "in", ctx);
+                      await rsvp(user, m.id, "in", ctx, !!myPenalty);
                       void notify(user, "roster", m.id);
                     })
                   }>
-                  {act.busy ? "…" : confirmed.length >= cap ? "Anotarme en espera" : "Voy"}
+                  {act.busy
+                    ? "…"
+                    : myPenalty && (confirmed.length >= cap || start - Date.now() > PENALTY_OPEN_MS)
+                      ? "Anotarme sin prioridad"
+                      : confirmed.length >= cap
+                        ? "Anotarme en espera"
+                        : "Voy"}
                 </button>
               )}
               {me?.status !== "out" && (
@@ -683,6 +731,7 @@ export function MatchView({ id }: { id: string }) {
                 </button>
               )}
             </div>
+            </>
           )}
           {user && isMember && (
             <div className="row" style={{ marginTop: 8, alignItems: "center" }}>
@@ -730,8 +779,9 @@ function MvpSection({
   act: ReturnType<typeof useAction>;
 }) {
   const { user } = useAuth();
-  const confirmed = playersOf(m).filter((p) => p.status === "in");
-  const iPlayed = !!uid && m.players?.[uid]?.status === "in";
+  // Los que faltaron no votan ni aparecen para votar
+  const confirmed = playersOf(m).filter((p) => p.status === "in" && !p.noShow);
+  const iPlayed = !!uid && m.players?.[uid]?.status === "in" && !m.players[uid].noShow;
   // Votan los que jugaron con cuenta; los invitados no votan (pero sí se puede votar por ellos)
   const voters = confirmed.filter((p) => !p.guestOf).length;
   return (

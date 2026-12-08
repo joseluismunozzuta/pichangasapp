@@ -2,7 +2,10 @@ import type { Timestamp } from "firebase-admin/firestore";
 import { fmtDate } from "../time";
 import { soles } from "../util";
 
-type P = { name: string; status: "in" | "waitlist" | "out"; paid?: boolean; team?: "A" | "B" | null; removedBy?: string; addedBy?: string; at?: number; guestOf?: string };
+type P = {
+  name: string; status: "in" | "waitlist" | "out"; paid?: boolean; team?: "A" | "B" | null; slot?: number | null; removedBy?: string; addedBy?: string; at?: number; guestOf?: string;
+  noShow?: boolean; penalty?: boolean;
+};
 export type ServerMatch = {
   id: string;
   groupId: string;
@@ -31,7 +34,8 @@ export type ServerMatch = {
 
 export const uidsWith = (m: ServerMatch, status: P["status"]) =>
   Object.entries(m.players ?? {})
-    .filter(([, p]) => p.status === status)
+    // Los que faltaron (confirmados pero no fueron) no cuentan como «in» para los avisos de después
+    .filter(([, p]) => p.status === status && !(status === "in" && p.noShow))
     .map(([u]) => u);
 
 /** Los invitados no tienen cuenta: sus avisos van a quien los trajo. */
@@ -56,7 +60,8 @@ export const teamName = (t: "A" | "B") => (t === "A" ? "Blancos" : "Azules");
 /** MVP por votos (empate → uid alfabético, igual que en la app). */
 export function mvpOf(m: ServerMatch): { uid: string; votes: number } | null {
   const count: Record<string, number> = {};
-  for (const v of Object.values(m.votes ?? {})) count[v] = (count[v] ?? 0) + 1;
+  for (const [voter, v] of Object.entries(m.votes ?? {}))
+    if (!m.players?.[voter]?.noShow && !m.players?.[v]?.noShow) count[v] = (count[v] ?? 0) + 1;
   const top = Object.entries(count).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
   return top ? { uid: top[0], votes: top[1] } : null;
 }

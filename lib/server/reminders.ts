@@ -2,6 +2,7 @@ import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import { adminApp } from "./admin";
 import { claim, sendToUsers } from "./push";
 import { MATCH_MS } from "../util";
+import { PENALTY_OPEN_MS } from "../model";
 import { firstName, hour, mvpOf, plural, teamName, uidsWith, url, yapeLine, type ServerMatch } from "./match";
 
 const H = 3600 * 1000;
@@ -15,6 +16,7 @@ const H = 3600 * 1000;
  * - Cuota pendiente: cada 12 h desde que se marcó la cancha como pagada, a los inscritos que no han
  *   pagado, hasta que empieza el partido
  * - 24 h después de que termina: resultado y MVP para todo el grupo
+ * - 3 h antes: si queda cupo, entran los que esperaban sin prioridad por una falta
  */
 export async function runReminders(now = Date.now()) {
   const app = adminApp();
@@ -78,6 +80,41 @@ export async function runReminders(now = Date.now()) {
       });
     }
     log.push(`${key}:${m.id}`);
+  }
+
+  // Castigados por falta: a 3 h del partido, si queda cupo, entran por orden de llegada
+  for (const d of upcoming.docs) {
+    const startsAt = (d.data().startsAt as Timestamp).toMillis();
+    if (startsAt - now > PENALTY_OPEN_MS) continue;
+    const promoted = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(d.ref);
+      const m = { id: snap.id, ...snap.data() } as ServerMatch;
+      const free = m.format * 2 - uidsWith(m, "in").length;
+      if (free <= 0) return [] as string[];
+      const waiting = Object.entries(m.players ?? {})
+        .filter(([, p]) => p.status === "waitlist" && p.penalty)
+        .sort((a, b) => (a[1].at ?? 0) - (b[1].at ?? 0))
+        .slice(0, free)
+        .map(([u]) => u);
+      if (!waiting.length) return [];
+      const update: Record<string, unknown> = {};
+      // Entran sin puesto («por ubicar»): el organizador los acomoda en la cancha
+      for (const u of waiting) Object.assign(update, { [`players.${u}.status`]: "in", [`players.${u}.team`]: null, [`players.${u}.slot`]: null });
+      tx.update(d.ref, update);
+      return waiting;
+    });
+    if (!promoted.length) continue;
+    const m = { id: d.id, ...d.data() } as ServerMatch;
+    const players = (d.data().players ?? {}) as ServerMatch["players"];
+    // Avisos: al castigado que entró (o a quien trajo al invitado)
+    const notifyTo = [...new Set(promoted.map((u) => players[u]?.guestOf ?? u))];
+    await sendToUsers(app, notifyTo, {
+      title: "✅ Quedó cupo: entraste a la pichanga",
+      body: `${m.title} · ${hour(m)} en ${m.location}. ¡No faltes esta vez!`,
+      url: url(m),
+      tag: `r-${m.id}`,
+    });
+    log.push(`penalty_in:${m.id}:${promoted.length}`);
   }
 
   // Terminadas hace 2 a 26 h → votar MVP, cobrar, anunciar resultado

@@ -13,9 +13,10 @@ import { firstName, plural, teamName, uidsWith, url, when, withoutGuests, yapeLi
  * balanced → la app armó los equipos (a cada uno le dice en qué equipo juega)
  * changed  → cambió la hora o la cancha
  * cancel   → se cancela: avisa y el servidor borra la pichanga
+ * noshow   → quien organiza marcó que alguien faltó: se le avisa (una vez por persona)
  * ("joined" se acepta como sinónimo de "roster" por compatibilidad)
  */
-export type EventType = "created" | "paid" | "joined" | "roster" | "balanced" | "changed" | "cancel";
+export type EventType = "created" | "paid" | "joined" | "roster" | "balanced" | "changed" | "cancel" | "noshow";
 
 type Result = { status: number; sent: number; reason?: string; deleted?: boolean };
 
@@ -132,6 +133,22 @@ export async function handleEvent(idToken: string, type: EventType, matchId: str
     }
     await ref.delete();
     return { status: 200, sent, deleted: true };
+  }
+  if (type === "noshow") {
+    if (!isManager) return { status: 403, sent: 0, reason: "no es organizador" };
+    const already = new Set((m.notified?.noShow as string[] | undefined) ?? []);
+    const fresh = Object.entries(m.players ?? {})
+      .filter(([u, p]) => p.noShow && !p.guestOf && !already.has(u))
+      .map(([u]) => u);
+    if (!fresh.length) return { status: 200, sent: 0, reason: "nada nuevo" };
+    await ref.update({ "notified.noShow": FieldValue.arrayUnion(...fresh) });
+    const sent = await sendToUsers(app, fresh, {
+      title: "🟥 Te marcaron una falta",
+      body: `Confirmaste ${m.title} y no fuiste. En tu siguiente pichanga vas sin prioridad: entras si a 3 h del partido queda cupo.`,
+      url: url(m),
+      tag: `noshow-${m.id}`,
+    });
+    return { status: 200, sent };
   }
   return { status: 400, sent: 0, reason: "tipo desconocido" };
 }

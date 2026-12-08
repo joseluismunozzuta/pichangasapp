@@ -57,6 +57,11 @@ export type Player = {
   /** Solo invitados: posición que marcó quien lo trajo y nivel (siempre 3) */
   position?: Position;
   rating?: number;
+  /** Confirmó pero no fue: lo marca quien organiza o un admin al terminar (y lo puede perdonar) */
+  noShow?: boolean;
+  noShowBy?: string;
+  /** Se anotó cumpliendo el castigo por una falta: va al final de la espera */
+  penalty?: boolean;
 };
 
 export type Match = {
@@ -130,7 +135,9 @@ export function matchState(m: Match): "upcoming" | "live" | "finished" {
 /** Votos de MVP ordenados: [{uid, votes}] (empate → orden alfabético estable) */
 export function mvpTally(m: Match) {
   const count: Record<string, number> = {};
-  for (const v of Object.values(m.votes ?? {})) count[v] = (count[v] ?? 0) + 1;
+  // Los que faltaron no votan ni reciben votos
+  for (const [voter, v] of Object.entries(m.votes ?? {}))
+    if (!m.players?.[voter]?.noShow && !m.players?.[v]?.noShow) count[v] = (count[v] ?? 0) + 1;
   return Object.entries(count)
     .map(([uid, votes]) => ({ uid, votes }))
     .sort((a, b) => b.votes - a.votes || a.uid.localeCompare(b.uid));
@@ -144,4 +151,32 @@ export function mvpWinner(m: Match): string | null {
 /** Puntaje para balancear: nivel 1-5 + bonus por MVPs (máx +1.5). */
 export function playerScore(rating: number, mvps: number) {
   return rating + Math.min(1.5, mvps * 0.5);
+}
+
+/** Fue de verdad: confirmado y no marcado como falta. */
+export const attended = (p: Pick<Player, "status" | "noShow"> | undefined | null) => p?.status === "in" && !p.noShow;
+
+/** Horas antes del partido en que alguien castigado puede entrar si todavía queda cupo. */
+export const PENALTY_OPEN_MS = 3 * 60 * 60 * 1000;
+
+/**
+ * Castigo por falta: si faltó a una pichanga del grupo, en la siguiente a la que se anote pierde la
+ * prioridad (va al final de la espera). Devuelve la pichanga en la que faltó, o null si está limpio.
+ * El castigo se cumple al anotarse en una pichanga posterior a la falta.
+ */
+export function penaltyFor(uid: string, m: Match, groupMatches: Match[]): Match | null {
+  const start = startMs(m);
+  const before = groupMatches.filter((g) => g.id !== m.id && startMs(g) < start).sort((a, b) => startMs(b) - startMs(a));
+  for (const g of before) {
+    const p = g.players?.[uid];
+    if (p?.noShow) return g;
+    // Ya se anotó (y cumplió o jugó) en una pichanga posterior a cualquier falta anterior
+    if (p && (p.status === "in" || p.status === "waitlist")) return null;
+  }
+  return null;
+}
+
+/** Orden de la lista de espera: primero los que llegaron antes; los castigados, al final. */
+export function waitlistOrder(a: Pick<Player, "at" | "penalty">, b: Pick<Player, "at" | "penalty">) {
+  return Number(!!a.penalty) - Number(!!b.penalty) || a.at - b.at;
 }

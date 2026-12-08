@@ -27,6 +27,7 @@ export function StatsTables({ members, matches, meId, loading }: { members: Memb
                 <th title="Ganados">PG</th>
                 <th title="Empatados">PE</th>
                 <th title="Perdidos">PP</th>
+                <th title="Faltas: confirmó y no fue">🟥</th>
               </tr>
             </thead>
             <tbody>
@@ -45,13 +46,14 @@ export function StatsTables({ members, matches, meId, loading }: { members: Memb
                   <td>{r.won}</td>
                   <td>{r.drawn}</td>
                   <td>{r.lost}</td>
+                  <td className={r.noShows ? "red" : ""}>{r.noShows}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
         <p className="muted small" style={{ marginBottom: 0 }}>
-          Ordenada por goles, luego MVPs y partidos ganados. {!anyGoals && "Los goles los anota quien organiza al terminar cada pichanga."}
+          Ordenada por goles, luego MVPs y partidos ganados. 🟥 = faltas (confirmó y no fue): en su siguiente pichanga pierde la prioridad. {!anyGoals && "Los goles los anota quien organiza al terminar cada pichanga."}
         </p>
       </div>
 

@@ -166,12 +166,12 @@ export function useGroupStats(group: Group | null, members: Member[], matches: M
     for (const m of past) {
       const w = mvpWinner(m);
       if (w) mvps[w] = (mvps[w] ?? 0) + 1;
-      for (const [uid, p] of Object.entries(m.players ?? {})) if (p.status === "in") played[uid] = (played[uid] ?? 0) + 1;
+      for (const [uid, p] of Object.entries(m.players ?? {})) if (p.status === "in" && !p.noShow) played[uid] = (played[uid] ?? 0) + 1;
     }
     const streakOf = (uid: string) => {
       let n = 0;
       for (const m of [...past].reverse()) {
-        if (m.players?.[uid]?.status === "in") n++;
+        if (m.players?.[uid]?.status === "in" && !m.players[uid].noShow) n++;
         else break;
       }
       return n;

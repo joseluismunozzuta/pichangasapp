@@ -432,3 +432,7 @@ details summary { cursor: pointer; }
 .stepper button { width: 34px; height: 34px; padding: 0; border-radius: 50%; }
 .stepper .n { min-width: 22px; text-align: center; font-weight: 900; font-size: 18px; font-variant-numeric: tabular-nums; }
 .scorers { margin-top: 8px; text-align: center; }
+.stats-table .red { color: #ff6b6b; font-weight: 800; }
+.tag-penalty { font-size: 11px; font-weight: 800; padding: 1px 6px; border-radius: 4px; background: rgba(255,80,80,.16); color: #ff8a8a; white-space: nowrap; }
+.penalty-note { margin: 0 0 8px; padding: 10px 12px; border-radius: 12px; background: rgba(255,80,80,.1); border: 1px solid rgba(255,80,80,.35); font-size: 14px; }
+.link-btn { background: none; border: 0; padding: 0; font: inherit; font-size: 12px; font-weight: 700; color: #ff8a8a; text-decoration: underline; cursor: pointer; }

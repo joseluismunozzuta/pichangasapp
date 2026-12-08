@@ -23,7 +23,7 @@ import type { User } from "firebase/auth";
 import { deleteObject, getDownloadURL, ref as storageRef, uploadBytes } from "firebase/storage";
 import { db, storage } from "./firebase";
 import type { Match, MatchPhoto, Member, Player, Position, Profile } from "./model";
-import { GUEST_RATING, matchState, playerScore } from "./model";
+import { GUEST_RATING, matchState, PENALTY_OPEN_MS, playerScore, startMs, waitlistOrder } from "./model";
 import { balanceTeams, firstFreeSlot, placeInSlots } from "./teams";
 import { formationSlots, FORMATS } from "./formations";
 import { localInputToIso } from "./time";
@@ -293,7 +293,10 @@ function autoPlace(players: Players, uid: string, format: number, ctx: TeamCtx) 
   players[uid] = { ...players[uid], team, slot };
 }
 
-export async function rsvp(u: User, matchId: string, want: "in" | "out", ctx: TeamCtx) {
+/** Puede entrar alguien castigado: solo si queda cupo a 3 horas (o menos) del partido. */
+const penaltyOpen = (m: Match) => startMs(m) - Date.now() <= PENALTY_OPEN_MS;
+
+export async function rsvp(u: User, matchId: string, want: "in" | "out", ctx: TeamCtx, penalized = false) {
   const ref = doc(db, "matches", matchId);
   await runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
@@ -309,8 +312,9 @@ export async function rsvp(u: User, matchId: string, want: "in" | "out", ctx: Te
 
     if (want === "in") {
       if (prev?.status === "in" || prev?.status === "waitlist") return;
-      const status = confirmed >= capacity ? "waitlist" : "in";
-      players[u.uid] = { name, photo, status, team: null, slot: null, paid: prev?.paid ?? false, at: Date.now() };
+      // Castigado por una falta: espera aunque haya cupo, salvo que falten 3 horas o menos
+      const status = confirmed >= capacity || (penalized && !penaltyOpen(m)) ? "waitlist" : "in";
+      players[u.uid] = { name, photo, status, team: null, slot: null, paid: prev?.paid ?? false, at: Date.now(), ...(penalized ? { penalty: true } : {}) };
       if (status === "in") {
         if (m.teamMode === "balanced") rebalance(players, m.format, ctx);
         else autoPlace(players, u.uid, m.format, ctx);
@@ -326,8 +330,8 @@ export async function rsvp(u: User, matchId: string, want: "in" | "out", ctx: Te
 /** Se liberó un cupo: sube el primero de la lista de espera (y se reacomodan los equipos si toca). */
 function fillFreedSpot(players: Players, m: Match, ctx: TeamCtx) {
   const next = Object.entries(players)
-    .filter(([, p]) => p.status === "waitlist")
-    .sort((a, b) => a[1].at - b[1].at)[0];
+    .filter(([, p]) => p.status === "waitlist" && (!p.penalty || penaltyOpen(m)))
+    .sort((a, b) => waitlistOrder(a[1], b[1]))[0];
   if (next) {
     players[next[0]] = { ...next[1], status: "in" };
     if (m.teamMode !== "balanced") autoPlace(players, next[0], m.format, ctx);
@@ -340,7 +344,7 @@ function fillFreedSpot(players: Players, m: Match, ctx: TeamCtx) {
  * Cuenta igual que si él mismo hubiera tocado «Voy»: entra con la hora de ahora y, si ya está lleno,
  * va al final de la lista de espera. Queda marcado quién lo anotó (para avisarle).
  */
-export async function addPlayer(by: User, matchId: string, uid: string, ctx: TeamCtx) {
+export async function addPlayer(by: User, matchId: string, uid: string, ctx: TeamCtx, penalized = false) {
   const ref = doc(db, "matches", matchId);
   await runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
@@ -353,8 +357,11 @@ export async function addPlayer(by: User, matchId: string, uid: string, ctx: Tea
     const member = ctx.members[uid];
     if (!member) throw new Error("Esa persona ya no está en el grupo.");
     const confirmed = Object.values(players).filter((p) => p.status === "in").length;
-    const status = confirmed >= m.format * 2 ? "waitlist" : "in";
-    players[uid] = { name: member.name, photo: member.photoURL ?? null, status, team: null, slot: null, paid: prev?.paid ?? false, at: Date.now(), addedBy: by.uid };
+    const status = confirmed >= m.format * 2 || (penalized && !penaltyOpen(m)) ? "waitlist" : "in";
+    players[uid] = {
+      name: member.name, photo: member.photoURL ?? null, status, team: null, slot: null, paid: prev?.paid ?? false, at: Date.now(), addedBy: by.uid,
+      ...(penalized ? { penalty: true } : {}),
+    };
     if (status === "in") {
       if (m.teamMode === "balanced") rebalance(players, m.format, ctx);
       else autoPlace(players, uid, m.format, ctx);
@@ -659,8 +666,19 @@ export async function deleteMatchPhoto(u: User, matchId: string, photo: MatchPho
   if (photo.by === u.uid) await deleteObject(storageRef(storage, photo.path)).catch(() => null);
 }
 
+/** Marcar (o perdonar) que un jugador confirmado no fue. Solo quien organiza o un admin, al terminar. */
+export async function setNoShow(by: User, matchId: string, uid: string, noShow: boolean) {
+  await updateDoc(
+    doc(db, "matches", matchId),
+    noShow
+      ? { [`players.${uid}.noShow`]: true, [`players.${uid}.noShowBy`]: by.uid, [`votes.${uid}`]: deleteField(), [`goals.${uid}`]: deleteField() }
+      : { [`players.${uid}.noShow`]: deleteField(), [`players.${uid}.noShowBy`]: deleteField() },
+  );
+}
+
 export async function voteMvp(u: User, m: Match, votedUid: string) {
   if (votedUid === u.uid) return;
+  if (m.players?.[u.uid]?.noShow || m.players?.[votedUid]?.noShow) return;
   if (m.players?.[u.uid]?.status !== "in" || m.players?.[votedUid]?.status !== "in") return;
   await updateDoc(doc(db, "matches", m.id), { [`votes.${u.uid}`]: votedUid });
 }
