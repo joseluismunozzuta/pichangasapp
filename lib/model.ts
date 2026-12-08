@@ -76,6 +76,8 @@ export type Match = {
   scoreB: number | null;
   players: Record<string, Player>;
   votes: Record<string, string>;
+  /** Goles de cada jugador (los anota quien organiza o un admin al terminar) */
+  goals?: Record<string, number>;
   /** Pago de la cancha: a quién yapear y comprobante */
   fieldPaid?: boolean;
   fieldPaidAt?: Timestamp | null;
@@ -88,6 +90,9 @@ export type Match = {
 };
 
 export type PlayerRow = Player & { uid: string };
+
+/** Foto de una pichanga: matches/{id}/photos/{photoId}; el archivo está en Storage matchPhotos/{matchId}/{uid}/… */
+export type MatchPhoto = { id: string; url: string; path: string; by: string; byName: string; at: number };
 
 export const GUEST_RATING = 3;
 

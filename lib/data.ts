@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  addDoc,
   arrayRemove,
   arrayUnion,
   collection,
@@ -19,9 +20,9 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import type { User } from "firebase/auth";
-import { getDownloadURL, ref as storageRef, uploadBytes } from "firebase/storage";
+import { deleteObject, getDownloadURL, ref as storageRef, uploadBytes } from "firebase/storage";
 import { db, storage } from "./firebase";
-import type { Match, Member, Player, Position, Profile } from "./model";
+import type { Match, MatchPhoto, Member, Player, Position, Profile } from "./model";
 import { GUEST_RATING, matchState, playerScore } from "./model";
 import { balanceTeams, firstFreeSlot, placeInSlots } from "./teams";
 import { formationSlots, FORMATS } from "./formations";
@@ -631,6 +632,31 @@ export async function togglePaid(matchId: string, uid: string, paid: boolean) {
 export async function setScore(matchId: string, a: number, b: number) {
   if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0) throw new Error("Resultado inválido");
   await updateDoc(doc(db, "matches", matchId), { scoreA: a, scoreB: b });
+}
+
+/** Goles de un jugador en una pichanga (0 lo borra). Solo quien organiza o un admin. */
+export async function setGoals(matchId: string, uid: string, goals: number) {
+  const n = Math.max(0, Math.min(30, Math.round(goals)));
+  await updateDoc(doc(db, "matches", matchId), { [`goals.${uid}`]: n > 0 ? n : deleteField() });
+}
+
+// ───────────────────────── Fotos de la pichanga ─────────────────────────
+
+/** Sube una foto (comprimida en el celular) a la pichanga. Solo quienes jugaron. */
+export async function uploadMatchPhoto(u: User, m: Match, file: File, byName: string) {
+  if (m.players?.[u.uid]?.status !== "in") throw new Error("Solo los que jugaron pueden subir fotos.");
+  const blob = await compressPhoto(file, 2.5 * 1024 * 1024);
+  const path = `matchPhotos/${m.id}/${u.uid}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+  const r = storageRef(storage, path);
+  await uploadBytes(r, blob, { contentType: "image/jpeg" });
+  const url = await getDownloadURL(r);
+  await addDoc(collection(db, "matches", m.id, "photos"), { url, path, by: u.uid, byName, at: Date.now() });
+}
+
+export async function deleteMatchPhoto(u: User, matchId: string, photo: MatchPhoto) {
+  await deleteDoc(doc(db, "matches", matchId, "photos", photo.id));
+  // El archivo solo lo puede borrar quien lo subió; si lo borra el organizador queda solo el archivo
+  if (photo.by === u.uid) await deleteObject(storageRef(storage, photo.path)).catch(() => null);
 }
 
 export async function voteMvp(u: User, m: Match, votedUid: string) {

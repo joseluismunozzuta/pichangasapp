@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth, useGroup, useGroupMatches, useGroupStats, useMatch, useMembers } from "@/lib/hooks";
-import { addGuest, addPlayer, changeFormat, deleteMatch, dropGuest, updateMatchDetails, removePlayer, reshuffle, rsvp, setScore, setTeamMode, takeSlot, togglePaid, undoBalance, voteMvp } from "@/lib/data";
+import { addGuest, addPlayer, changeFormat, deleteMatch, dropGuest, updateMatchDetails, removePlayer, reshuffle, rsvp, setGoals, setScore, setTeamMode, takeSlot, togglePaid, undoBalance, voteMvp } from "@/lib/data";
+import { MatchPhotos } from "@/components/MatchPhotos";
 import { useEffect, useState } from "react";
 import { ConfirmPaidModal, FieldPayment, Modal } from "@/components/Payment";
 import { notify } from "@/lib/push";
@@ -30,7 +31,7 @@ import { DateBlock, SlotsBar, StatusPill } from "@/components/MatchCard";
 
 export function MatchView({ id }: { id: string }) {
   const router = useRouter();
-  const { user, loading } = useAuth();
+  const { user, profile, loading } = useAuth();
   const match = useMatch(id);
   const m = match.data;
   const group = useGroup(m?.groupId, user?.uid);
@@ -165,6 +166,10 @@ export function MatchView({ id }: { id: string }) {
   ].join("\n");
 
   const over = state === "finished";
+  const scorers = confirmed
+    .map((p) => ({ uid: p.uid, team: p.team, n: m.goals?.[p.uid] ?? 0 }))
+    .filter((s) => s.n > 0)
+    .sort((a, b) => b.n - a.n);
   const ready = !isMember || (!members.loading && !groupMatches.loading);
 
   // Al terminar: solo los que jugaron ven el aviso para invitar al grupo a votar al MVP
@@ -262,6 +267,9 @@ export function MatchView({ id }: { id: string }) {
             <Kit color={TEAM_COLORS.B} />
           </span>
         </div>
+      )}
+      {over && scorers.length > 0 && (
+        <p className="muted small scorers">⚽ {scorers.map((s) => `${label(s.uid, true)}${s.n > 1 ? ` ×${s.n}` : ""}`).join(" · ")}</p>
       )}
 
       {/* Terminada: ya no se confirma; quedan el MVP, la alineación con la que se jugó y los pagos */}
@@ -434,6 +442,12 @@ export function MatchView({ id }: { id: string }) {
         <MvpSection m={m} state={state} uid={uid} canManage={canManage} myVote={myVote} tally={tally} nameOf={nameOf} photoOf={photoOf} mvpId={mvpId} act={act} />
       )}
 
+      {over && (canManage || scorers.length > 0) && confirmed.length > 1 && (
+        <GoalsSection m={m} confirmed={confirmed} canManage={canManage} label={label} act={act} />
+      )}
+
+      {state !== "upcoming" && <MatchPhotos m={m} user={user} myName={profile?.nickname || user?.displayName || "Jugador"} canManage={canManage} />}
+
       <h2>{over ? "Jugaron" : "Confirmados"} ({confirmed.length})</h2>
       <div className="card">
         {confirmed.length === 0 && <span className="muted">Nadie aún. ¡Sé el primero!</span>}
@@ -443,7 +457,10 @@ export function MatchView({ id }: { id: string }) {
               <span className="num">{i + 1}</span>
               <Avatar name={nameOf(p.uid)} src={photoOf(p.uid)} size={36} />
               <span className="grow who">
-                <span className="who-name">{nameOf(p.uid)}</span>
+                <span className="who-name">
+                  {nameOf(p.uid)}
+                  {over && (m.goals?.[p.uid] ?? 0) > 0 && <span className="muted small"> · ⚽ {m.goals![p.uid]}</span>}
+                </span>
                 {(p.team || p.guestOf) && (
                   <span className="who-meta">
                     {p.team && <span>{TEAM_NAMES[p.team]}</span>}
@@ -1025,5 +1042,85 @@ function GuestModal({
         {error && <p className="error">{error}</p>}
       </form>
     </Modal>
+  );
+}
+
+/** Goles por jugador, por equipo. Quien organiza o un admin los anota con − / +; el resto solo los ve. */
+function GoalsSection({
+  m,
+  confirmed,
+  canManage,
+  label,
+  act,
+}: {
+  m: Match;
+  confirmed: ReturnType<typeof playersOf>;
+  canManage: boolean;
+  label: (u: string, short?: boolean) => string;
+  act: ReturnType<typeof useAction>;
+}) {
+  const goalsOf = (u: string) => m.goals?.[u] ?? 0;
+  const row = (p: (typeof confirmed)[number]) =>
+    !canManage && goalsOf(p.uid) === 0 ? null : (
+      <div key={p.uid} className="goal-row">
+        <span className="grow">{label(p.uid)}</span>
+        {canManage ? (
+          <span className="stepper">
+            <button
+              className="btn btn-sm btn-ghost"
+              aria-label={`Quitar gol a ${label(p.uid)}`}
+              disabled={act.busy || goalsOf(p.uid) === 0}
+              onClick={() => act.run(() => setGoals(m.id, p.uid, goalsOf(p.uid) - 1))}
+            >
+              −
+            </button>
+            <span className="n">{goalsOf(p.uid)}</span>
+            <button
+              className="btn btn-sm"
+              aria-label={`Sumar gol a ${label(p.uid)}`}
+              disabled={act.busy}
+              onClick={() => act.run(() => setGoals(m.id, p.uid, goalsOf(p.uid) + 1))}
+            >
+              +
+            </button>
+          </span>
+        ) : (
+          <b>⚽ {goalsOf(p.uid)}</b>
+        )}
+      </div>
+    );
+  const loose = confirmed.filter((p) => p.team !== "A" && p.team !== "B");
+  return (
+    <>
+      <h2>Goles</h2>
+      {canManage && (
+        <p className="muted small" style={{ marginTop: -6 }}>
+          Anota quién hizo los goles: suman a la tabla de estadísticas del grupo.
+        </p>
+      )}
+      {(["A", "B"] as const).map((t) => {
+        const players = confirmed.filter((p) => p.team === t);
+        const total = players.reduce((s, p) => s + goalsOf(p.uid), 0);
+        const score = t === "A" ? m.scoreA : m.scoreB;
+        const rows = players.map(row).filter(Boolean);
+        if (!rows.length) return null;
+        return (
+          <div key={t} className="card" style={{ marginBottom: 8 }}>
+            <div className="row between">
+              <span className="kicker">
+                {t === "A" ? "⚪" : "🔵"} {TEAM_NAMES[t]}
+              </span>
+              {canManage && score != null && (
+                <span className="small" style={{ color: total === score ? "var(--muted)" : "var(--gold)" }}>
+                  {total} de {score} goles anotados
+                </span>
+              )}
+            </div>
+            {rows}
+          </div>
+        );
+      })}
+      {loose.length > 0 && canManage && <div className="card">{loose.map(row)}</div>}
+    </>
   );
 }

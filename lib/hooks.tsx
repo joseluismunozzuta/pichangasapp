@@ -2,9 +2,9 @@
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { onAuthStateChanged, type User } from "firebase/auth";
-import { collection, doc, onSnapshot, query, where } from "firebase/firestore";
+import { collection, doc, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { auth, db } from "./firebase";
-import type { Group, Match, Member, Profile } from "./model";
+import type { Group, Match, MatchPhoto, Member, Profile } from "./model";
 import { matchState, mvpWinner, startMs } from "./model";
 import type { TeamCtx } from "./data";
 
@@ -188,4 +188,20 @@ export function useGroupStats(group: Group | null, members: Member[], matches: M
     const ctx: TeamCtx = { members: Object.fromEntries(members.map((m) => [m.uid, m])), mvps };
     return { stats, ctx };
   }, [group, members, matches]);
+}
+
+/** Fotos de una pichanga, de la más antigua a la más nueva. */
+export function useMatchPhotos(matchId: string | undefined) {
+  return useLive<MatchPhoto[]>(
+    matchId
+      ? (set, fail) =>
+          onSnapshot(
+            query(collection(db, "matches", matchId, "photos"), orderBy("at")),
+            (s) => set(s.docs.map((d) => ({ id: d.id, ...d.data() }) as MatchPhoto)),
+            fail,
+          )
+      : null,
+    [],
+    [matchId],
+  );
 }

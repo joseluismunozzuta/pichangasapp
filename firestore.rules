@@ -70,9 +70,21 @@ service cloud.firestore {
         // "notified" solo lo escribe el servidor (avisos ya enviados)
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['notified'])
         // El pago de la cancha y los datos (nombre, fecha, cancha) solo los cambia quien la creó o un admin
-        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['fieldPaid', 'fieldPaidAt', 'fieldPaidBy', 'yape', 'receiptURL', 'title', 'startsAt', 'location', 'mapsUrl'])
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['fieldPaid', 'fieldPaidAt', 'fieldPaidBy', 'yape', 'receiptURL', 'title', 'startsAt', 'location', 'mapsUrl', 'goals'])
             || resource.data.createdBy == uid() || isAdmin(resource.data.groupId));
       allow delete: if signedIn() && (resource.data.createdBy == uid() || isAdmin(resource.data.groupId));
+
+      // Fotos de la pichanga: las sube cualquiera que jugó; las borra quien la subió, quien organizó o un admin
+      match /photos/{pid} {
+        function matchData() { return get(/databases/$(database)/documents/matches/$(mid)).data; }
+        allow read: if true;
+        allow create: if signedIn()
+          && request.resource.data.by == uid()
+          && request.resource.data.path.matches('matchPhotos/' + mid + '/' + uid() + '/.*')
+          && matchData().players[uid()].status == 'in';
+        allow delete: if signedIn()
+          && (resource.data.by == uid() || matchData().createdBy == uid() || isAdmin(matchData().groupId));
+      }
     }
   }
 }

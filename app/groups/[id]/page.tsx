@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { use, useState } from "react";
+import { use, useEffect, useState } from "react";
+import { StatsTables } from "@/components/StatsTables";
 import { useRouter } from "next/navigation";
 import { useAuth, useGroup, useGroupMatches, useGroupStats, useMembers } from "@/lib/hooks";
 import { createMatch, leaveGroup, setMemberRating, toggleAdmin } from "@/lib/data";
@@ -25,6 +26,15 @@ export default function GroupPage({ params }: { params: Promise<{ id: string }> 
   const create = useAction();
   const misc = useAction();
   const [showCreate, setShowCreate] = useState(false);
+  // Pestañas: pichangas o tabla de estadísticas (#tabla en el link abre la tabla)
+  const [tab, setTab] = useState<"matches" | "table">("matches");
+  useEffect(() => {
+    if (location.hash === "#tabla") setTab("table");
+  }, []);
+  const goTab = (t: "matches" | "table") => {
+    setTab(t);
+    history.replaceState(null, "", t === "table" ? "#tabla" : location.pathname + location.search);
+  };
 
   if (loading) return <Loading />;
   if (!user) {
@@ -56,6 +66,19 @@ export default function GroupPage({ params }: { params: Promise<{ id: string }> 
         </div>
       </div>
 
+      <div className="tabs" role="tablist">
+        <button role="tab" aria-selected={tab === "matches"} className={tab === "matches" ? "on" : ""} onClick={() => goTab("matches")}>
+          ⚽ Pichangas
+        </button>
+        <button role="tab" aria-selected={tab === "table"} className={tab === "table" ? "on" : ""} onClick={() => goTab("table")}>
+          📊 Estadísticas
+        </button>
+      </div>
+
+      {tab === "table" ? (
+        <StatsTables members={members.data} matches={matches.data} meId={user.uid} loading={members.loading || matches.loading} />
+      ) : (
+      <>
       <div className="card" style={{ marginTop: 16 }}>
         <div className="kicker">Código para invitar</div>
         <div className="code">{g.code}</div>
@@ -161,7 +184,12 @@ export default function GroupPage({ params }: { params: Promise<{ id: string }> 
         )}
       </div>
 
-      <h2>Tabla del grupo</h2>
+      </>
+      )}
+
+      {tab === "table" && (
+      <>
+      <h2>Miembros</h2>
       <div className="card">
         <div className="sheet">
           {stats.map((m, i) => (
@@ -203,8 +231,10 @@ export default function GroupPage({ params }: { params: Promise<{ id: string }> 
         )}
         {misc.error && <p className="error">{misc.error}</p>}
       </div>
+      </>
+      )}
 
-      {past.length > 0 && (
+      {tab === "matches" && past.length > 0 && (
         <>
           <h2>Jugadas</h2>
           <div className="stack">{past.map((m) => <MatchCard key={m.id} m={m} uid={user.uid} />)}</div>
